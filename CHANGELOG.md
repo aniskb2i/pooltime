@@ -104,6 +104,10 @@ ALTER TABLE systems
   (orchestration réelle dans `StripeService`, cache mémoire de `SystemService`, protocole MQTT,
   multi-tenance Stripe, gardes globales d'authentification).
 - Ajout de `CHANGELOG.md` et `TODO.md`.
+- Ajout de `README.md` à la racine : présentation du produit, parcours client, modèle de données,
+  rôles, installation, commandes et variables d'environnement des deux projets, points d'attention.
+- `backend/README.md` et `web/README.md`, jusque-là les fichiers générés par NestJS et
+  `create-next-app` et jamais adaptés, remplacés par un court renvoi vers le README racine.
 
 ### Infrastructure — passage en monorepo
 - Dépôt git initialisé à la racine (branche `main`), puis consolidation des deux projets en un seul
