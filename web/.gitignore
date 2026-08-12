@@ -26,7 +26,10 @@ yarn-debug.log*
 yarn-error.log*
 
 # local env files
-#.env*.local
+# Ces lignes étaient commentées, ce qui avait fait entrer des identifiants réels dans
+# l'historique des anciens dépôts. Le modèle .env.example, lui, reste versionné.
+.env
+.env*.local
 
 # vercel
 .vercel
