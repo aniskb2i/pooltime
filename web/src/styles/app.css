@@ -1,0 +1,128 @@
+@keyframes blink {
+    0% {
+        background-color: transparent;
+    }
+
+    50% {
+        background-color: red;
+    }
+
+    100% {
+        background-color: transparent;
+    }
+}
+
+@keyframes text {
+    0% {
+        color: transparent;
+    }
+
+    50% {
+        color: red;
+    }
+
+    100% {
+        color: transparent;
+    }
+}
+
+.locker-open-too-long {
+    animation: blink 1s infinite;
+}
+
+.session-max-duration {
+    animation: text 1s infinite;
+}
+
+.required {
+    color: #c81717;
+    margin-left: .5 rem;
+    font-weight: bold;
+}
+
+/*----------- Style de rapport Z de caisse ------------*/
+
+#report {
+    position: relative;
+    width: 100%;
+    font-size: large;
+    font-family: sans-serif;
+    /* Ajoute une bordure noire autour de #report */
+    /* Vous pouvez aussi forcer d'autres styles ici, par exemple : */
+    padding: 10px;
+    margin: 20px;
+    color: black;
+    /* Pour forcer les couleurs si elles disparaissent à l'impression */
+}
+
+.print-button {
+    position: absolute;
+    top: 0;
+    right: 5px;
+}
+
+#report h3 {
+    width: 100%;
+    text-align: center;
+    border-bottom: #bbbaba 2px solid;
+    height: 3rem;
+}
+
+/* Si les bordures ne s'affichent pas sur les tables ou autres éléments, forcez-les aussi */
+.report-table,
+.settings-table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.report-table th,
+.report-table td,
+.settings-table th,
+.settings-table tr {
+    padding: 12px;
+    border: 1px solid #ddd;
+}
+
+.report-table th,
+.settings-table th {
+    font-weight: bold;
+}
+
+.report-table th {
+    width: 20%;
+    text-align: center;
+    background-color: #cfcdcd;
+}
+
+.report-table td {
+    text-align: center;
+}
+
+.settings-table th {
+    text-align: left;
+}
+
+.settings-table {
+    border-spacing: 8px;
+    border-collapse: separate;
+}
+
+.settings-table th {
+    background-color: #f1efef;
+    width: 80%;
+}
+
+.settings-table td {
+    text-align: center;
+}
+
+.settings-table tr {
+    margin-top: 5px;
+    margin-bottom: 5px;
+}
+
+.input-addon {
+    font-weight: bold;
+    padding: 0 5px !important;
+    background-color: #e2e4e4;
+}

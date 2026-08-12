@@ -1,0 +1,29 @@
+# Archives et documents de travail volumineux (~111 Mo de .rar)
+docs/
+
+# backend/ et web/ sont désormais versionnés par ce dépôt (monorepo, 2026-08-12).
+# Leurs .git respectifs ont été supprimés après que tout l'historique a été poussé vers
+# citrec/pooltime-backend et citrec/pooltime-web. Leurs .gitignore locaux restent en place
+# et continuent de s'appliquer à leur sous-arborescence.
+
+# Dépendances et sorties de build
+node_modules/
+dist/
+build/
+.next/
+coverage/
+
+# Secrets. Les .gitignore de backend/ et web/ avaient la ligne .env commentée, d'où des
+# identifiants réels (DATABASE_URL, JWT_SECRET_KEY, APP_API_KEY) dans l'historique des
+# anciens dépôts. Ils ne sont plus versionnés ici: pensez à les sauvegarder hors git.
+.env
+.env.local
+*.pem
+
+# Divers
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.tsbuildinfo

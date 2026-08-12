@@ -1,0 +1,46 @@
+@media print {
+    body {
+        font-size: large;
+        font-family: sans-serif;
+    }
+
+    #report {
+        width: 100%;
+        font-size: large;
+        font-family: sans-serif;
+        border: 1px solid black !important;
+        /* Ajoute une bordure noire autour de #report */
+        /* Vous pouvez aussi forcer d'autres styles ici, par exemple : */
+        padding: 10px;
+        margin: 20px;
+        color: black;
+        /* Pour forcer les couleurs si elles disparaissent à l'impression */
+    }
+
+    h3 {
+        width: 100%;
+        text-align: center;
+        border-bottom: #bbbaba 2px solid;
+        height: 3rem;
+    }
+
+    /* Si les bordures ne s'affichent pas sur les tables ou autres éléments, forcez-les aussi */
+    table {
+        border-collapse: collapse;
+        width: 100%;
+    }
+
+    table,
+    th,
+    td {
+        padding: 12px;
+        text-align: center;
+        border: 1px solid #ddd;
+    }
+
+    table th {
+        background-color: #cfcdcd;
+        font-weight: bold;
+        width: 20%;
+    }
+}
