@@ -67,11 +67,12 @@ est **désactivé**, jamais supprimé (voir `CHANGELOG.md`, entrée du 2026-08-1
 ## Installation
 
 ```bash
-cd backend && npm install
-cd ../web && npm install
+cd backend && npm install && cp .env.example .env
+cd ../web && npm install && cp .env.example .env
 ```
 
-Créez ensuite les deux fichiers `.env` (voir plus bas) : ils ne sont pas versionnés.
+Renseignez ensuite les deux `.env` (voir plus bas). Ils ne sont pas versionnés ; `.env.example`
+documente chaque variable et sert de référence.
 
 ## Démarrage en développement
 
@@ -158,6 +159,7 @@ Les clés Stripe ne sont pas des variables d'environnement : chaque client porte
 |---|---|
 | `CHANGELOG.md` | Historique des modifications, à compléter à chaque évolution |
 | `TODO.md` | Backlog commun aux deux projets |
+| `AMELIORATIONS.md` | Conceptions détaillées des évolutions lourdes, avant réalisation |
 | `CLAUDE.md` | Repères d'architecture destinés aux assistants de code |
 | `backend/MQTT_DIAGNOSTIC_GUIDE.md` | Diagnostic des topics et des dispositifs |
 | `backend/FONTCONFIG_README.md` | Configuration Fontconfig pour `canvas` |

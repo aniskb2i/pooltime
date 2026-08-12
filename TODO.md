@@ -32,6 +32,23 @@ voir `CHANGELOG.md` du 2026-08-12.
 
 ---
 
+### Support de plusieurs brokers MQTT
+
+Conception détaillée dans [`AMELIORATIONS.md`](AMELIORATIONS.md#configuration-mqtt-par-meuble--support-de-plusieurs-brokers).
+Déclencheur : un meuble a été raccordé à un broker sécurisé différent de `MQTT_BROKER_URL`, et le
+client concerné doit y être migré.
+
+- [ ] **[INFRA]** Monter un mosquitto de test. **Préalable à tout le reste** : sans lui, le premier
+      essai de la refonte MQTT se ferait sur du matériel en clientèle.
+- [ ] **[BACK]** Étape 0 — lire `MQTT_BROKER_USERNAME` / `MQTT_BROKER_PASSWORD` et les transmettre à
+      `connect()`. Trois lignes, indépendantes du reste, permettent de valider la connexion mqtts.
+- [ ] **[BACK]** Étape 1 — extraire un `MqttService` de `StripeService`, à iso-fonctionnalité.
+- [ ] **[BACK+BDD]** Étape 2 — table `brokers`, `systems.broker_id`, `accounts.broker_id`,
+      `resolveBroker()`, un client par broker, isolation des pannes.
+- [ ] **[WEB]** Étape 3 — CRUD des brokers (SUPER_ADMIN) et sélection dans `SystemForm`.
+- [ ] **[INFRA]** Vérifier que le nouveau broker refuse les connexions anonymes et applique des ACL
+      par dispositif : mqtts chiffre le transport mais n'authentifie pas les clients.
+
 ## À vérifier
 
 - [ ] **[BACK]** Confirmer au premier démarrage que le cycle d'injection `SystemModule` ↔
@@ -46,6 +63,23 @@ voir `CHANGELOG.md` du 2026-08-12.
 - [ ] **[INFRA]** Faire tourner les secrets présents dans l'historique des anciens dépôts GitHub
       (`DATABASE_URL`, `JWT_SECRET_KEY`, `APP_API_KEY`) : les retirer du `.gitignore` aujourd'hui ne
       les efface pas des commits déjà poussés.
+
+### Bloquant avant toute publication du monorepo
+
+Le dépôt distant `github.com/aniskb2i/pooltime` est **public** (vérifié : l'API GitHub le renvoie en
+HTTP 200 sans authentification). Trois éléments sont dans le code versionné, donc déjà dans le commit
+`fee2e2b` : les corriger maintenant ne suffit pas, il faut réécrire l'historique — encore facile
+puisque rien n'est poussé.
+
+- [ ] **[INFRA]** `backend/MQTT_DIAGNOSTIC_GUIDE.md` cite trois fois l'adresse du broker MQTT
+      (`34.155.2.61:1883`) et la commande pour s'abonner à tous ses topics. Or `MQTT_BROKER_URL` ne
+      porte aucune authentification et le code se connecte sans identifiants. Combiné aux trames
+      publiées dans le code (`{"gache": <code casier>}`), cela permettrait d'**ouvrir à distance les
+      casiers en clientèle**. Mettre une authentification sur le broker, et retirer l'adresse du guide.
+- [ ] **[INFRA]** Supprimer les deux valeurs de repli de `APP_API_KEY` codées en dur
+      (`backend/src/auth/jwt-auth.guard.ts:23`, `web/src/auth.config.ts:18`) et faire tourner la clé.
+- [ ] **[INFRA]** `web/data.sql` : jeu de test hérité d'un ancien schéma, contenant une adresse email
+      d'apparence réelle. À supprimer, il ne correspond plus aux entités actuelles.
 - [ ] **[INFRA]** Décider du sort de `citrec/pooltime-backend` et `citrec/pooltime-web`, désormais
       figés : archiver sur GitHub ou ajouter un README renvoyant vers le monorepo.
 

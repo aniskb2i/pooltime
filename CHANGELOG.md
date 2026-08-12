@@ -12,6 +12,43 @@ supprimer tant que la vérification n'a pas été faite.
 
 ## 2026-08-12
 
+### Documentation — conception du support multi-broker MQTT
+
+#### Ajouté
+- `AMELIORATIONS.md` : nouveau fichier réunissant les conceptions détaillées des évolutions lourdes,
+  avant réalisation. `TODO.md` reste la liste de tâches, `AMELIORATIONS.md` explique le pourquoi et
+  le comment, solutions écartées comprises.
+- Première entrée : **support de plusieurs brokers MQTT**, déclenchée par le raccordement d'un meuble
+  à un broker sécurisé (mqtts, avec identifiants) différent de `MQTT_BROKER_URL`. Retenu : une table
+  `brokers` avec `systems.broker_id` et `accounts.broker_id`, résolution meuble → compte →
+  environnement. La solution tout en variables d'environnement a été envisagée puis écartée : elle
+  imposait un redémarrage de l'application — donc un impact sur tout le parc — pour déplacer un seul
+  meuble, et une faute de frappe dans une liste de codes aurait rendu un meuble sourd en silence.
+  Rien n'est réalisé à ce stade ; le préalable identifié est la mise en place d'un broker de test.
+
+### Configuration — exclusion des .env et modèles versionnés
+
+#### Ajouté
+- `backend/.env.example` et `web/.env.example` : chaque variable est documentée (rôle, format,
+  correspondance entre les deux projets), sans aucune valeur réelle. Vérifié : les modèles ne
+  contiennent ni clé, ni identifiant de base, ni adresse de broker.
+- Les modèles signalent les variables présentes dans les `.env` existants mais **jamais lues par le
+  code** : `MQTT_TOPIC_PREFIX`, `MQTT_TOPIC_SUFFIX`, `STRIPE_API_BETA_VERSION`, `STRIPE_SECRET_KEY`
+  côté backend, `PORT` côté web (les scripts npm imposent `-p 8084`).
+
+#### Modifié
+- `backend/.gitignore` et `web/.gitignore` : les lignes `.env` étaient **commentées**, ce qui avait
+  fait entrer des identifiants réels dans l'historique des anciens dépôts. Elles sont décommentées.
+  L'exclusion était déjà effective via le `.gitignore` racine ; elle est maintenant explicite dans
+  chaque sous-projet.
+- `README.md` : l'installation part de `cp .env.example .env`.
+
+#### Sans effet sur les expositions déjà présentes
+Cette entrée ne traite que les fichiers `.env`. Restent dans le code versionné, et donc dans le
+commit `fee2e2b` : la clé `APP_API_KEY` codée en dur dans `backend/src/auth/jwt-auth.guard.ts` et
+`web/src/auth.config.ts`, l'adresse du broker MQTT non authentifié dans
+`backend/MQTT_DIAGNOSTIC_GUIDE.md`, et le jeu de données `web/data.sql`. Voir `TODO.md`.
+
 ### Backend + Web — Gestion des meubles par le SUPER_ADMIN, étape 2/2
 
 Complète l'étape 1 : la désactivation et le retrait deviennent pilotables depuis la console, et la
