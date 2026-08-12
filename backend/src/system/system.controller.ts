@@ -5,8 +5,10 @@ import { UpdateSystemDto } from './dto/update-system.dto';
 import { DeactivateSystemDto } from './dto/deactivate-system.dto';
 import { Roles } from 'src/auth/roles.decorator';
 import { SystemSettings, UserRole } from 'src/types';
+import { System } from './entities/system.entity';
 import { GameSessionService } from 'src/game-session/game-session.service';
 import { StripeService } from 'src/stripe/stripe.service';
+import { AccountService } from 'src/account/account.service';
 import { systemLog } from 'src/utils';
 
 @Controller('systems')
@@ -15,8 +17,23 @@ export class SystemController {
   constructor(
     private readonly systemService: SystemService,
     private readonly gameSessionService: GameSessionService,
-    private readonly stripeService: StripeService
+    private readonly stripeService: StripeService,
+    private readonly accountService: AccountService
   ) { }
+
+  /**
+   * L'entité Account porte la clé secrète Stripe du client: elle ne doit jamais sortir de l'API.
+   * Le cache de SystemService renvoyant ses objets par référence, on recopie au lieu de muter,
+   * sous peine de vider la clé du cache pour toute l'application.
+   */
+  private toResponse(system: System) {
+    if (!system) return system;
+    const { account, ...rest } = system;
+    return {
+      ...rest,
+      account: account ? { id: account.id, companyName: account.companyName } : null
+    };
+  }
 
   @Get('test')
   test() {
@@ -26,13 +43,43 @@ export class SystemController {
   }
 
   @Post()
+  @Roles(['SUPER_ADMIN'])
   async create(@Body() createSystemDto: CreateSystemDto) {
+    // Les colonnes code, establishment_name, terminal_id et device_topic sont NOT NULL:
+    // sans ce contrôle, l'insertion échoue avec une erreur SQL peu lisible.
+    const missingFields = ['code', 'establishmentName', 'terminalId', 'deviceTopic']
+      .filter((field) => !createSystemDto[field]);
+    if (missingFields.length > 0)
+      throw new HttpException({ error: true, message: `Champs obligatoires manquants: ${missingFields.join(', ')}` }, HttpStatus.BAD_REQUEST);
+
+    // Un topic ou un terminal partagé entre deux meubles rendrait la résolution des messages
+    // MQTT et des webhooks Stripe non déterministe.
+    if (this.systemService.findOneByCode(createSystemDto.code))
+      throw new HttpException({ error: true, message: `Un meuble avec le code ${createSystemDto.code} existe déjà.` }, HttpStatus.CONFLICT);
+    if (this.systemService.findOneByTerminalId(createSystemDto.terminalId))
+      throw new HttpException({ error: true, message: `Le terminal ${createSystemDto.terminalId} est déjà rattaché à un autre meuble.` }, HttpStatus.CONFLICT);
+    if (this.systemService.findOneByAnyTopic(createSystemDto.deviceTopic))
+      throw new HttpException({ error: true, message: `Le topic ${createSystemDto.deviceTopic} est déjà utilisé par un autre meuble ou contrôleur.` }, HttpStatus.CONFLICT);
+
     try {
-      const system = this.systemService.findOneByCode(createSystemDto.code);
-      if (system) return { error: true, message: "Un établissement avec ce nom existe déja!" };
-      return await this.systemService.create(createSystemDto);
+      if (!createSystemDto.accountId)
+        throw new HttpException({ error: true, message: "Le compte client (accountId) est obligatoire." }, HttpStatus.BAD_REQUEST);
+      const account = await this.accountService.findOneById(createSystemDto.accountId);
+      if (!account)
+        throw new HttpException({ error: true, message: `Compte client introuvable (id: ${createSystemDto.accountId}).` }, HttpStatus.BAD_REQUEST);
+      createSystemDto.account = account;
+      // accountId n'est pas une colonne de l'entité: on ne le transmet pas au repository
+      delete createSystemDto.accountId;
+
+      const createdSystem = await this.systemService.create(createSystemDto);
+      // Abonnement immédiat aux topics, sinon le meuble reste muet jusqu'au prochain redémarrage.
+      // Ses contrôleurs n'existent pas encore: seul le topic du dispositif est concerné ici.
+      await this.stripeService.applySystemActivation(createdSystem);
+      console.log(systemLog(createdSystem.code), `Meuble créé (id: ${createdSystem.id}, compte: ${account.companyName}).`);
+      return createdSystem;
     } catch (error: any) {
-      console.log(`Echec de création du systèmet avec les données: ${createSystemDto}. Erreur: ${error.message}`);
+      if (error instanceof HttpException) throw error;
+      console.log(`Echec de création du meuble ${createSystemDto.code}. Erreur: ${error.message}`);
       throw new HttpException("Echec de création du nouveau système", HttpStatus.INTERNAL_SERVER_ERROR);
     }
   }
@@ -48,9 +95,10 @@ export class SystemController {
       const systems = req.user.role === UserRole.SUPER_ADMIN
         ? this.systemService.findAll()
         : this.systemService.findByAccount(req.user.accountId);
-      if (includeDisabled === 'true')
-        return systems;
-      return systems.filter((system) => this.systemService.isOperational(system));
+      const visibleSystems = includeDisabled === 'true'
+        ? systems
+        : systems.filter((system) => this.systemService.isOperational(system));
+      return visibleSystems.map((system) => this.toResponse(system));
     } catch (error) {
       console.log(`Echec de recupération de la liste des systèmes. Erreur: ${error.message}`);
       throw new HttpException("Echec de recupération de la liste des systèmes", HttpStatus.INTERNAL_SERVER_ERROR);
@@ -60,7 +108,7 @@ export class SystemController {
   @Get(':id')
   async findOne(@Param('id') id: string) {
     try {
-      return this.systemService.findOneById(+id);
+      return this.toResponse(this.systemService.findOneById(+id));
     } catch (error) {
       console.log(`Echec de recupération du système avec l'id ${id}. Erreur: ${error.message}`);
       throw new HttpException(`Echec de recupération du système avec l'id ${id}`, HttpStatus.INTERNAL_SERVER_ERROR);

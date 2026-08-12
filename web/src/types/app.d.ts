@@ -8,13 +8,23 @@ export interface Account {
     files?: File[];
 }
 
+export type SystemStatus = 'new' | 'functional' | 'non_functional' | 'retired';
+
 export interface System {
     id?: number | undefined;
-    name: string;
+    code?: string;
+    establishmentName?: string;
+    terminalId?: string;
+    deviceTopic?: string;
+    accountId?: number;
+    account?: Account | null;
     address?: string;
     telephone?: string;
     email?: string;
-    logo?: string;
+    establishmentLogo?: string;
+    sessionStartMode?: 'screen_touch' | 'buttons';
+    buttonsOrder?: 'ok_cancel' | 'cancel_ok';
+    controllerSoftwareVersion?: number;
     reservedAmountValue?: number;
     unitAmountValue?: number;
     minAmountValue?: number;
@@ -24,7 +34,19 @@ export interface System {
     postSessionDelay?: number;
     enableSessions?: boolean;
     enableCapture?: boolean;
-    controllers: Controller[];
+    //Exploitation: enabled = interrupteur réversible, status 'retired' = retrait définitif
+    enabled?: boolean;
+    status?: SystemStatus;
+    retiredAt?: string | null;
+    controllers?: Controller[];
+}
+
+/** Partie non clôturée renvoyée par l'API dans un 409 ACTIVE_SESSIONS */
+export interface BlockingSession {
+    id: number;
+    lockerCode?: number;
+    status: string;
+    startDatetime: string;
 }
 
 export interface Controller {

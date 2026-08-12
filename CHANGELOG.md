@@ -12,6 +12,77 @@ supprimer tant que la vérification n'a pas été faite.
 
 ## 2026-08-12
 
+### Backend + Web — Gestion des meubles par le SUPER_ADMIN, étape 2/2
+
+Complète l'étape 1 : la désactivation et le retrait deviennent pilotables depuis la console, et la
+création d'un meuble par l'API est rendue fonctionnelle.
+
+#### Ajouté
+- **Backend** — `POST /api/systems` réservé au SUPER_ADMIN, avec contrôle des champs obligatoires,
+  résolution du compte client à partir de `accountId`, et refus (409) si le code, le terminal Stripe
+  ou le topic sont déjà utilisés par un autre meuble : un topic ou un terminal partagé rendrait la
+  résolution des messages MQTT et des webhooks Stripe non déterministe. Le meuble créé est abonné
+  immédiatement à son topic, sans attendre un redémarrage.
+- **Web** — Écran `/systems` (SUPER_ADMIN) : liste via `GET /api/systems?includeDisabled=true` avec
+  état, compte client, nombre de casiers et date de retrait ; création, édition, mise hors service,
+  retrait définitif et remise en exploitation.
+- **Web** — `SystemForm` : formulaire en trois onglets (Identification, Dispositif, Tarification).
+  En modification, le code, le terminal, le topic et le compte client sont verrouillés — les changer
+  sur un meuble en service casserait la résolution MQTT et détacherait l'historique.
+- **Web** — `SystemDeactivateDialog` : choix entre hors service réversible et retrait définitif,
+  affichage des parties bloquantes renvoyées par le **409 `ACTIVE_SESSIONS`**, et forçage explicite
+  avec avertissement sur les cautions Stripe non capturées.
+- **Web** — Entrée de menu « Meubles » réservée au SUPER_ADMIN.
+
+#### Modifié
+- `POST /api/systems` est désormais réservé au **SUPER_ADMIN**. La classe `SystemController` déclare
+  `SUPER_ADMIN`, `ACCOUNT_ADMIN`, `SYSTEM_ADMIN` et `SUPERVISOR` : la création de meuble était donc
+  ouverte à ces quatre rôles. Changement d'autorisation à connaitre si un compte non
+  super-administrateur s'en servait.
+- `SystemModule` importe `AccountModule` pour résoudre le compte client à la création.
+
+#### Corrigé
+- `CreateSystemDto` n'exposait ni `terminalId` ni `deviceTopic`, alors que les colonnes sont NOT NULL :
+  **toute création de meuble par l'API échouait**. Le DTO couvre désormais l'identification, le
+  rattachement au compte client, le comportement du dispositif et la tarification. Le champ `logo`,
+  qui ne correspondait à aucune colonne, devient `establishmentLogo`.
+- `SystemService.create()` empilait le meuble dans le cache sans ses relations : les recherches par
+  topic faisaient ensuite `system.controllers.some(...)` sur `undefined`, et `findByAccount()`
+  déréférençait `system.account`. Le meuble est maintenant rechargé avec les mêmes relations que
+  `loadSystems()`.
+- `UpdateSystemDto` déclarait un champ `name` inexistant sur l'entité, qui aurait provoqué une
+  `EntityPropertyNotFoundError`. Supprimé, ainsi que les redéclarations redondantes de `PartialType`.
+- `SystemService.update()` filtre désormais les champs sur les colonnes réellement déclarées par
+  l'entité, et journalise ceux qu'il ignore. Aucun `ValidationPipe` global n'étant configuré, le
+  corps de requête arrive tel quel : un champ étranger faisait échouer toute la mise à jour.
+- Le type `System` du frontend décrivait un champ `name` inexistant et ignorait `code`,
+  `terminalId`, `deviceTopic`, `enabled`, `status` et `account`.
+
+#### Sécurité
+- `GET /api/systems` renvoyait l'entité `Account` complète, **clé secrète Stripe comprise**
+  (`stripeSecretKey`), à tout utilisateur authentifié, y compris un SUPERVISOR. La réponse ne
+  contient plus que l'identifiant et la raison sociale du compte. La copie est faite sans muter le
+  cache de `SystemService`, qui renvoie ses objets par référence.
+- `GET /api/accounts` et `GET /api/accounts/:id` renvoyaient également `stripeSecretKey`. Le champ
+  est désormais retiré des réponses. Le retrait est fait dans le contrôleur et non par un
+  `@Column({ select: false })` sur l'entité, qui aurait cassé la lecture interne de
+  `StripeService.getStripeInstance()` et donc tous les paiements.
+- **Non corrigé, décision à prendre** : `AccountController` ne porte aucun décorateur `@Roles`, ni
+  sur la classe ni sur ses méthodes. `RolesGuard` laissant passer lorsqu'aucun rôle n'est déclaré,
+  tout utilisateur authentifié peut lister, créer, modifier et supprimer des comptes clients.
+  Ajouter la restriction change les autorisations en production : voir `TODO.md`.
+
+#### Limites assumées
+- Le rattachement d'un meuble à un compte client n'est pas modifiable après création : le déplacer
+  emporterait tout son historique de parties et de paiements.
+- Les contrôleurs ajoutés à un meuble après sa création ne sont pas abonnés automatiquement à leurs
+  topics MQTT ; un redémarrage de l'application reste nécessaire.
+
+#### Non vérifié
+- Aucune exécution : ni le backend ni la console n'ont été démarrés (voir étape 1 — le `.env` pointe
+  sur le broker MQTT réel). `npx nest build`, `npx tsc --noEmit` et `npx next build` passent, mais le
+  comportement des formulaires, les appels réels et le rendu n'ont pas été testés.
+
 ### Backend — Désactivation et retrait d'un meuble (System), étape 1/2
 
 Objectif : remplacer un meuble chez un client sans perdre l'historique ni casser la cohérence de la

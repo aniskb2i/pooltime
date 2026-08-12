@@ -1,10 +1,22 @@
 import { ApiProperty } from "@nestjs/swagger";
+import { Account } from "src/account/entities/account.entity";
+import { ButtonOrder, SessionStartMode } from "src/types";
 
 export class CreateSystemDto {
-    @ApiProperty()
+    //Identification: obligatoires, les colonnes correspondantes sont NOT NULL
+    @ApiProperty({ description: "Code unique du meuble, ex: PT-BLOIS-01" })
     code: string;
     @ApiProperty()
     establishmentName: string;
+    @ApiProperty({ description: "Identifiant du lecteur Stripe Terminal" })
+    terminalId: string;
+    @ApiProperty({ description: "Topic MQTT du dispositif (écran, lecteur RFID, boutons)" })
+    deviceTopic: string;
+    @ApiProperty({ description: "Compte client propriétaire du meuble" })
+    accountId?: number;
+    //Résolu par le contrôleur à partir de accountId, jamais envoyé par le client
+    account?: Account;
+    //Coordonnées de l'établissement
     @ApiProperty({ nullable: true })
     address?: string;
     @ApiProperty({ nullable: true })
@@ -12,7 +24,15 @@ export class CreateSystemDto {
     @ApiProperty({ nullable: true })
     email?: string;
     @ApiProperty({ nullable: true })
-    logo?: string;
+    establishmentLogo?: string;
+    //Comportement du dispositif
+    @ApiProperty({ nullable: true, enum: SessionStartMode })
+    sessionStartMode?: SessionStartMode;
+    @ApiProperty({ nullable: true, enum: ButtonOrder })
+    buttonsOrder?: ButtonOrder;
+    @ApiProperty({ nullable: true, description: "1 = {action,value}, 2 = {gache}" })
+    controllerSoftwareVersion?: number;
+    //Tarification et durées
     @ApiProperty({ nullable: true })
     reservedAmountValue?: number;
     @ApiProperty({ nullable: true })

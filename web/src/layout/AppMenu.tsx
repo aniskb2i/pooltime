@@ -23,6 +23,12 @@ const AppMenu = () => {
             roles: ['SUPER_ADMIN']
         },
         {
+            label: 'Meubles',
+            icon: 'cubes',
+            to: '/systems',
+            roles: ['SUPER_ADMIN']
+        },
+        {
             label: 'Parties en cours',
             icon: 'gamepad',
             to: '/sessions',

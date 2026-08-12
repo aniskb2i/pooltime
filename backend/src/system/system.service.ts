@@ -62,8 +62,15 @@ export class SystemService implements OnModuleInit {
 
   async create(createSystemDto: CreateSystemDto): Promise<System> {
     const system = await this.systemRepository.save(createSystemDto);
-    this.systems.push(system);
-    return system;
+    // Le meuble est rechargé avec exactement les mêmes relations que loadSystems(): le cache est lu
+    // en synchrone par les handlers MQTT, qui déréférencent system.controllers et system.account.
+    // Empiler l'entité renvoyée par save() y laisserait ces relations indéfinies.
+    const createdSystem = await this.systemRepository.findOne({
+      where: { id: system.id },
+      relations: ['controllers', 'controllers.lockers', 'account']
+    });
+    this.systems.push(createdSystem);
+    return createdSystem;
   }
 
   findAll(): System[] {
@@ -147,13 +154,24 @@ export class SystemService implements OnModuleInit {
     if (!existingSystem) {
       throw new Error(`System with ID ${id} not found.`);
     }
-    const updateResult = await this.systemRepository.update(id, updateSystemDto);
+    // Aucun ValidationPipe global n'est configuré: le corps de la requête arrive tel quel, sans
+    // filtrage par le DTO. On ne retient donc que les colonnes réellement connues de l'entité,
+    // sinon repository.update() lève une EntityPropertyNotFoundError sur le premier champ étranger.
+    const columnNames = this.systemRepository.metadata.columns.map((column) => column.propertyName);
+    const entries = Object.entries(updateSystemDto).filter(([, value]) => value !== undefined);
+    const changes = entries.filter(([key]) => columnNames.includes(key));
+    const ignoredKeys = entries.filter(([key]) => !columnNames.includes(key)).map(([key]) => key);
+    if (ignoredKeys.length > 0)
+      console.warn(`SystemService.update(${id}): champs ignorés car absents de l'entité System: ${ignoredKeys.join(', ')}`);
+    if (changes.length === 0)
+      return existingSystem;
+
+    const updateResult = await this.systemRepository.update(id, Object.fromEntries(changes));
     if (updateResult.affected == 1) {
       // Ne recopier dans le cache que les champs réellement fournis: un champ absent du DTO
       // ne doit pas écraser la valeur en mémoire. La mise à jour se fait sur place pour que
       // toutes les références déja détenues (handlers MQTT, sessions en cours) voient le
       // nouvel état, et que les relations (controllers, lockers, account) soient préservées.
-      const changes = Object.entries(updateSystemDto).filter(([, value]) => value !== undefined);
       changes.forEach(([key, value]) => existingSystem[key] = value);
       return existingSystem;
     }

@@ -12,37 +12,23 @@ Dernière mise à jour : 2026-08-12
 
 ## En cours
 
-### Étape 2 — Gestion des meubles (System) par le SUPER_ADMIN
+### Suites de la gestion des meubles
 
-L'étape 1 (désactivation / retrait) est livrée, voir `CHANGELOG.md` du 2026-08-12.
+Les étapes 1 (désactivation / retrait) et 2 (CRUD SUPER_ADMIN + écran d'administration) sont livrées,
+voir `CHANGELOG.md` du 2026-08-12.
 
-À corriger avant de pouvoir créer un meuble depuis l'interface — **la création par l'API ne fonctionne
-pas aujourd'hui** :
-
-- [ ] **[BACK]** `CreateSystemDto` n'expose ni `terminalId` ni `deviceTopic`, alors que les colonnes
-      correspondantes sont NOT NULL : tout `POST /api/systems` échoue (ou insère des valeurs vides
-      selon le mode SQL). Exposer aussi `sessionStartMode`, `buttonsOrder`,
-      `controllerSoftwareVersion`, `accountId`. — `backend/src/system/dto/create-system.dto.ts`
-- [ ] **[BACK]** `SystemService.create()` empile le meuble en cache sans ses relations
-      (`controllers`, `lockers`, `account`). Les recherches par topic font ensuite
-      `system.controllers.some(...)` sur `undefined` et plantent, et `findByAccount()` déréférence
-      `system.account.id`. — `backend/src/system/system.service.ts:63`
-- [ ] **[BACK]** `UpdateSystemDto` déclare un champ `name?` qui n'existe pas sur l'entité
-      (`establishmentName`) : provoque une `EntityPropertyNotFoundError` s'il est envoyé. Le champ
-      `logo` du DTO ne correspond pas non plus à `establishmentLogo` de l'entité.
-      — `backend/src/system/dto/update-system.dto.ts`
-
-Fonctionnalités :
-
-- [ ] **[BACK]** CRUD complet des meubles réservé à SUPER_ADMIN (création, édition, liste).
-- [ ] **[WEB]** Écran d'administration des meubles : liste (via `GET /api/systems?includeDisabled=true`),
-      création, édition, et actions désactiver / retirer / réactiver branchées sur
-      `PATCH /api/systems/:id/deactivate|activate`. Gérer le retour **409 `ACTIVE_SESSIONS`** en
-      affichant les parties bloquantes et en proposant l'option « forcer ».
-- [ ] **[WEB]** Entrée de menu correspondante dans `web/src/layout/AppMenu.tsx`, `roles: ['SUPER_ADMIN']`.
+- [ ] **[BACK]** Un contrôleur ajouté à un meuble après la création de celui-ci n'est pas abonné à son
+      topic MQTT : il faut redémarrer l'application. Prévoir un réabonnement à la création d'un
+      contrôleur, ou une route de resynchronisation.
 - [ ] **[BACK+WEB]** Reprise des cartes RFID et des utilisateurs vers un autre meuble au moment du
       retrait (`cards.system_id`, `users.system_id`). Sans risque pour l'historique : les parties
       référencent `card_id` directement.
+- [ ] **[WEB]** Vérifier l'écran `/systems` en conditions réelles : création d'un meuble, édition,
+      mise hors service avec parties en cours (retour 409), forçage, remise en exploitation.
+      Rien n'a été exécuté, seules les compilations passent.
+- [ ] **[BACK]** Vérifier qu'aucune autre route ne laisse ressortir `stripeSecretKey`.
+      `SystemController` et `AccountController` sont traités ; `GameSessionService.findOne()` limite
+      déjà la relation `account` à son `id`. Restent les routes non relues.
 
 ---
 
@@ -67,6 +53,12 @@ Fonctionnalités :
 
 ## Sécurité
 
+- [ ] **[BACK]** `AccountController` ne porte **aucun décorateur `@Roles`**, ni sur la classe ni sur
+      ses méthodes. `RolesGuard` renvoyant `true` quand aucun rôle n'est déclaré, tout utilisateur
+      authentifié (SUPERVISOR compris) peut lister, créer, modifier et **supprimer** des comptes
+      clients. Le menu ne montre l'écran qu'au SUPER_ADMIN, mais rien n'empêche l'appel direct.
+      Correction évidente : `@Roles(['SUPER_ADMIN'])` sur la classe — à valider d'abord, car cela
+      change les autorisations en production. — `backend/src/account/account.controller.ts:9`
 - [ ] **[BACK]** `findOneByRfidCode()` cherche une carte par son code **sans filtrer par système** :
       une carte enregistrée sur un meuble — y compris celui d'un autre compte client — est acceptée
       par n'importe quel dispositif. — `backend/src/card/card.service.ts:31`
