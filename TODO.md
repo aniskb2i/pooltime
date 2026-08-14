@@ -150,22 +150,30 @@ client concerné doit y être migré.
       (`DATABASE_URL`, `JWT_SECRET_KEY`, `APP_API_KEY`) : les retirer du `.gitignore` aujourd'hui ne
       les efface pas des commits déjà poussés.
 
-### Bloquant avant toute publication du monorepo
+### Hygiène du dépôt
 
-Le dépôt distant `github.com/aniskb2i/pooltime` est **public** (vérifié : l'API GitHub le renvoie en
-HTTP 200 sans authentification). Trois éléments sont dans le code versionné, donc déjà dans le commit
-`fee2e2b` : les corriger maintenant ne suffit pas, il faut réécrire l'historique — encore facile
-puisque rien n'est poussé.
+**Le dépôt distant est privé** (confirmé par le propriétaire le 2026-08-14 ; une vérification
+antérieure le croyait public, elle était erronée). La réécriture d'historique n'est donc **pas**
+nécessaire, et ces points cessent d'être bloquants pour un push.
 
-- [ ] **[INFRA]** `backend/MQTT_DIAGNOSTIC_GUIDE.md` cite trois fois l'adresse du broker MQTT
-      (`34.155.2.61:1883`) et la commande pour s'abonner à tous ses topics. Or `MQTT_BROKER_URL` ne
-      porte aucune authentification et le code se connecte sans identifiants. Combiné aux trames
-      publiées dans le code (`{"gache": <code casier>}`), cela permettrait d'**ouvrir à distance les
-      casiers en clientèle**. Mettre une authentification sur le broker, et retirer l'adresse du guide.
-- [ ] **[INFRA]** Supprimer les deux valeurs de repli de `APP_API_KEY` codées en dur
-      (`backend/src/auth/jwt-auth.guard.ts:23`, `web/src/auth.config.ts:18`) et faire tourner la clé.
-- [ ] **[INFRA]** `web/data.sql` : jeu de test hérité d'un ancien schéma, contenant une adresse email
-      d'apparence réelle. À supprimer, il ne correspond plus aux entités actuelles.
+Ils restent à traiter pour deux raisons qui ne dépendent pas de la visibilité du dépôt : le premier
+est une exposition **réseau**, pas une fuite de code ; les deux autres relèvent de l'hygiène, toute
+personne ayant accès au dépôt disposant des secrets en clair.
+
+- [ ] **[INFRA]** **Prioritaire, et sans rapport avec le dépôt** : le broker `34.155.2.61:1883`
+      accepte les **connexions anonymes** sur une adresse publique. Un balayage de port suffit à le
+      trouver ; les trames étant simples (`{"gache": <code casier>}`), cela permet d'**ouvrir à
+      distance les casiers en clientèle**. Mettre `allow_anonymous false` et des ACL par dispositif,
+      ou à défaut restreindre le port 1883 par liste d'adresses. `backend/MQTT_DIAGNOSTIC_GUIDE.md`
+      cite l'adresse trois fois (lignes 110, 113, 188) : à retirer une fois le broker fermé.
+- [ ] **[INFRA]** `web/src/auth.config.ts:18` contient **la clé d'API de production elle-même**, pas
+      un exemple : sa valeur de repli est identique, caractère pour caractère, à l'`APP_API_KEY` des
+      deux `.env`. Celle du backend (`jwt-auth.guard.ts:23`) s'arrête un caractère plus tôt, d'où
+      l'échec d'authentification silencieux si une variable manque. Supprimer les deux replis.
+- [x] **2026-08-15** — `web/data.sql` supprimé : jeu de test hérité d'un ancien schéma
+      (`id_stripe_cus`, `casier_id`), dont la première ligne portait un nom et une adresse
+      d'apparence réelle avec des identifiants Stripe authentiques. Aucun code ne le référençait.
+      Il reste lisible dans l'historique — sans conséquence, le dépôt étant privé.
 - [ ] **[INFRA]** Décider du sort de `citrec/pooltime-backend` et `citrec/pooltime-web`, désormais
       figés : archiver sur GitHub ou ajouter un README renvoyant vers le monorepo.
 

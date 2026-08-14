@@ -10,6 +10,20 @@ supprimer tant que la vérification n'a pas été faite.
 
 ---
 
+## 2026-08-15
+
+### Supprimé — `web/data.sql`
+
+Jeu de données d'essai hérité d'un schéma disparu (`id_stripe_cus`, `casier_id`), sans aucun
+référencement dans le code. Sa première ligne portait un nom et une adresse électronique d'apparence
+réelle, accompagnés d'identifiants Stripe à la forme authentique — client, intention de paiement,
+moyen de paiement ; les 29 suivantes étaient fabriquées.
+
+Le fichier reste lisible dans l'historique git. Sans conséquence ici, le dépôt distant étant privé —
+un constat antérieur le croyait public, il était erroné.
+
+---
+
 ## 2026-08-14
 
 ### Vérifié en production
