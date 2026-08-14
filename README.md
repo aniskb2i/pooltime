@@ -158,8 +158,8 @@ Les clés Stripe ne sont pas des variables d'environnement : chaque client porte
 | Fichier | Contenu |
 |---|---|
 | `CHANGELOG.md` | Historique des modifications, à compléter à chaque évolution |
-| `TODO.md` | Backlog commun aux deux projets |
-| `AMELIORATIONS.md` | Conceptions détaillées des évolutions lourdes, avant réalisation |
+| `docs/TODO.md` | Backlog commun aux deux projets |
+| `docs/AMELIORATIONS.md` | Conceptions détaillées des évolutions lourdes, avant réalisation |
 | `CLAUDE.md` | Repères d'architecture destinés aux assistants de code |
 | `backend/MQTT_DIAGNOSTIC_GUIDE.md` | Diagnostic des topics et des dispositifs |
 | `backend/FONTCONFIG_README.md` | Configuration Fontconfig pour `canvas` |

@@ -12,6 +12,27 @@ supprimer tant que la vérification n'a pas été faite.
 
 ## 2026-08-15
 
+### Documentation — `TODO.md` et `AMELIORATIONS.md` déplacés dans `docs/`
+
+Les deux documents de travail rejoignent `docs/`. `CHANGELOG.md` reste à la racine.
+
+**La règle d'exclusion a dû être réécrite** : `docs/` était ignoré en entier — le répertoire porte
+~111 Mo d'archives `.rar` et le guide PDF du fournisseur. Déplacer les deux fichiers tels quels les
+aurait silencieusement sortis du versionnement. L'exclusion porte désormais sur le **contenu** et
+réinclut les `.md` :
+
+```
+docs/*
+!docs/*.md
+```
+
+Cette forme est obligatoire : git refuse de redescendre dans un répertoire exclu par `docs/`, et une
+réinclusion `!docs/TODO.md` n'aurait alors eu aucun effet. Vérifié après déplacement — les deux
+documents sont suivis, le PDF et les archives restent ignorés.
+
+Renvois mis à jour dans `README.md` et `CLAUDE.md`. Les liens internes entre les deux documents sont
+relatifs et restent valides, les fichiers ayant été déplacés ensemble.
+
 ### Supprimé — `web/data.sql`
 
 Jeu de données d'essai hérité d'un schéma disparu (`id_stripe_cus`, `casier_id`), sans aucun

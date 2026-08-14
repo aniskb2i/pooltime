@@ -1,5 +1,9 @@
-# Archives et documents de travail volumineux (~111 Mo de .rar)
-docs/
+# Archives et documents de travail volumineux (~111 Mo de .rar), et documentation fournisseur
+# (guides PDF). On exclut le *contenu* du répertoire et non le répertoire lui-même: git refuse
+# de redescendre dans un répertoire exclu, et la réinclusion des .md ci-dessous n'aurait alors
+# aucun effet.
+docs/*
+!docs/*.md
 
 # backend/ et web/ sont désormais versionnés par ce dépôt (monorepo, 2026-08-12).
 # Leurs .git respectifs ont été supprimés après que tout l'historique a été poussé vers

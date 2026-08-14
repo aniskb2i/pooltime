@@ -12,12 +12,15 @@ This directory is **not** a git repo. It contains two independent repos plus dea
 
 Run git commands from inside `backend/` or `web/`, not from the root.
 
-Two working documents live at the root next to this file and span both repos:
+Three working documents span both repos. `CHANGELOG.md` is at the root; the other two live in `docs/`:
 
 - `CHANGELOG.md` — **append an entry for every change you make**, under the current date, with the rubrics used there (Ajouté / Modifié / Corrigé / Base de données / Non vérifié). Keep the *Non vérifié* rubric honest: it records what could not be tested at the time.
-- `TODO.md` — running backlog. Add findings as you hit them, with file and line. When a task is done, move it into `CHANGELOG.md` rather than leaving it ticked.
+- `docs/TODO.md` — running backlog. Add findings as you hit them, with file and line. A finished task **stays in place**, ticked and dated, with a pointer to `CHANGELOG.md`: the file is where progress is read.
+- `docs/AMELIORATIONS.md` — written designs for changes heavy enough to deserve one before implementation, including the options rejected and why.
 
-Both are in French, like the rest of the project's prose.
+`docs/` is otherwise git-ignored — it holds ~111 Mo of `.rar` archives and vendor PDFs. The ignore rule excludes `docs/*` and re-includes `docs/*.md`; keep that shape, since git will not descend into a directory excluded as `docs/`.
+
+All three are in French, like the rest of the project's prose.
 
 ## Commands
 
