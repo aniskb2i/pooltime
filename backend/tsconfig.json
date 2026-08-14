@@ -9,11 +9,19 @@
     "target": "ES2021",
     "sourceMap": true,
     "outDir": "./dist",
-    "baseUrl": "./",
+    // Les imports absolus du backend (`src/...`) passent par `paths` et non plus par `baseUrl`,
+    // déprécié et inopérant à partir de TypeScript 7. Depuis TypeScript 4.1, `paths` se résout
+    // relativement à l'emplacement de ce fichier et se suffit à lui-même.
+    "paths": { "src/*": ["./src/*"] },
     "incremental": true,
     "skipLibCheck": true,
     "strictNullChecks": false,
     "noImplicitAny": false,
+    // Les variables de catch restent typées `any`. Ce réglage suit `strict` par défaut: sans lui,
+    // un éditeur ou un outil qui active `strict` fait remonter 72 erreurs « Property 'message'
+    // does not exist on type 'unknown' » sur des `catch (error)` présents dans tout le projet.
+    // Le rendre explicite fige le comportement quel que soit l'environnement.
+    "useUnknownInCatchVariables": false,
     "strictBindCallApply": false,
     "forceConsistentCasingInFileNames": false,
     "noFallthroughCasesInSwitch": false,

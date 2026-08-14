@@ -29,9 +29,9 @@ export class GameSessionController {
 
   @Get('current')
   @Roles(['SUPER_ADMIN', 'ACCOUNT_ADMIN', 'SUPERVISOR'])
-  async findCurrentSessions(@Query('system_id') systemId: number) {
+  async findCurrentSessions(@Query('system_id') systemId: string) {
     try {
-      return await this.gameSessionService.findCurrentSessionsBySystem(systemId);
+      return await this.gameSessionService.findCurrentSessionsBySystem(+systemId);
     } catch (error) {
       const message = `Echec de recupération des sessions des jeux en cours: ${error.message}`;
       console.log(message);

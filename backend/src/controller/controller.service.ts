@@ -4,7 +4,6 @@ import { UpdateControllerDto } from './dto/update-controller.dto';
 import { Controller } from './entities/controller.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DeleteResult, Repository, UpdateResult } from 'typeorm';
-import { SystemService } from 'src/system/system.service';
 
 @Injectable()
 export class ControllerService {
@@ -14,7 +13,10 @@ export class ControllerService {
   ) { }
 
   async create(createControllerDto: CreateControllerDto): Promise<Controller> {
-    return await this.controllerRepository.save(createControllerDto);
+    const controller = await this.controllerRepository.save(createControllerDto);
+    // Rechargé avec ses relations: l'entité renvoyée par save() n'a pas de tableau lockers,
+    // que le cache de SystemService et les handlers MQTT parcourent pourtant en synchrone.
+    return await this.controllerRepository.findOne({ where: { id: controller.id }, relations: ['lockers'] });
   }
 
   async findAll(): Promise<Controller[]> {

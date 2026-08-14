@@ -29,10 +29,10 @@ export class CardController {
   }
 
   @Get()
-  async findAll(@Query('system_id') systemId: number) {
+  async findAll(@Query('system_id') systemId: string) {
     try {
       if (systemId)
-        return await this.cardService.findBySystem(systemId)
+        return await this.cardService.findBySystem(+systemId)
       else
         throw new HttpException("Etablissement indéfinie!", HttpStatus.BAD_REQUEST);
     } catch (error) {

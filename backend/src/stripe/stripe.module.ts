@@ -10,10 +10,14 @@ import { PaymentMethodModule } from 'src/payment-method/payment-method.module';
 import { ImageService } from 'src/image.service';
 import { AccountModule } from 'src/account/account.module';
 import { SystemModule } from 'src/system/system.module';
+import { MqttModule } from 'src/mqtt/mqtt.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot(),
+    // Pas de forwardRef: le transport n'importe aucun module métier, la dépendance ne va que
+    // dans un sens.
+    MqttModule,
     AccountModule,
     forwardRef(() => SystemModule),
     LockerModule,

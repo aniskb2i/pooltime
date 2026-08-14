@@ -9,6 +9,9 @@ import { System } from './entities/system.entity';
 import { GameSessionService } from 'src/game-session/game-session.service';
 import { StripeService } from 'src/stripe/stripe.service';
 import { AccountService } from 'src/account/account.service';
+import { ControllerService } from 'src/controller/controller.service';
+import { CreateControllerDto } from 'src/controller/dto/create-controller.dto';
+import { UpdateControllerDto } from 'src/controller/dto/update-controller.dto';
 import { systemLog } from 'src/utils';
 
 @Controller('systems')
@@ -18,7 +21,8 @@ export class SystemController {
     private readonly systemService: SystemService,
     private readonly gameSessionService: GameSessionService,
     private readonly stripeService: StripeService,
-    private readonly accountService: AccountService
+    private readonly accountService: AccountService,
+    private readonly controllerService: ControllerService
   ) { }
 
   /**
@@ -148,6 +152,113 @@ export class SystemController {
     } catch (error) {
       console.log("Echac d'activation/désactivation du lancement des sessions pour le système avec id " + id);
       console.log("Echac d'activation/désactivation du lancement des sessions pour le système avec id " + id, error.message);
+    }
+  }
+
+  /**
+   * Rattache un contrôleur à un meuble. Exposé ici et non sur /controllers parce que le
+   * rattachement au meuble est la donnée structurante, et que cela évite un cycle de modules
+   * (ControllerModule reste sans dépendance).
+   * Les casiers s'accrochant à un contrôleur, un meuble sans contrôleur ne peut recevoir aucun casier.
+   */
+  @Post(':id/controllers')
+  @Roles(['SUPER_ADMIN'])
+  async createController(@Param('id') id: string, @Body() createControllerDto: CreateControllerDto) {
+    const system = this.systemService.findOneById(+id);
+    if (!system)
+      throw new HttpException(`Meuble introuvable (id: ${id})`, HttpStatus.NOT_FOUND);
+    if (!createControllerDto.controllerTopic)
+      throw new HttpException({ error: true, message: "Le topic du contrôleur est obligatoire." }, HttpStatus.BAD_REQUEST);
+    // Un topic partagé rendrait la résolution des messages MQTT non déterministe
+    if (this.systemService.findOneByAnyTopic(createControllerDto.controllerTopic))
+      throw new HttpException({ error: true, message: `Le topic ${createControllerDto.controllerTopic} est déjà utilisé par un autre meuble ou contrôleur.` }, HttpStatus.CONFLICT);
+
+    try {
+      createControllerDto.system = system;
+      const controller = await this.controllerService.create(createControllerDto);
+      this.systemService.addController(system.id, controller);
+      await this.stripeService.subscribeController(system, controller);
+      console.log(systemLog(system.code), `Contrôleur ${controller.id} créé (topic: ${controller.controllerTopic}).`);
+      return controller;
+    } catch (error) {
+      const message = `Echec de création du contrôleur pour le meuble ${system.code}: ${error.message}`;
+      console.log(message);
+      throw new HttpException(message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  /**
+   * Modifie un contrôleur. Exposé ici et non sur `/controllers` pour la même raison que la
+   * création: `ControllerModule` reste sans dépendance, et seul ce module dispose à la fois de
+   * `ControllerService` et de `SystemService` — donc du cache que les handlers MQTT consultent.
+   */
+  @Patch(':id/controllers/:controllerId')
+  @Roles(['SUPER_ADMIN'])
+  async updateController(@Param('id') id: string, @Param('controllerId') controllerId: string, @Body() updateControllerDto: UpdateControllerDto) {
+    const system = this.systemService.findOneById(+id);
+    if (!system)
+      throw new HttpException(`Meuble introuvable (id: ${id})`, HttpStatus.NOT_FOUND);
+    const controller = system.controllers?.find((c) => c.id == +controllerId);
+    if (!controller)
+      throw new HttpException(`Contrôleur ${controllerId} introuvable sur le meuble ${system.code}.`, HttpStatus.NOT_FOUND);
+
+    const newTopic = updateControllerDto.controllerTopic;
+    const topicChanged = newTopic !== undefined && newTopic !== controller.controllerTopic;
+    // Même contrôle qu'à la création: un topic partagé rendrait la résolution des messages non
+    // déterministe. findOneByAnyTopic() trouverait le contrôleur lui-même si le topic est inchangé.
+    if (topicChanged && this.systemService.findOneByAnyTopic(newTopic))
+      throw new HttpException({ error: true, message: `Le topic ${newTopic} est déjà utilisé par un autre meuble ou contrôleur.` }, HttpStatus.CONFLICT);
+
+    const previousTopic = controller.controllerTopic;
+    try {
+      await this.controllerService.update(controller.id, updateControllerDto);
+      this.systemService.updateController(controller.id, updateControllerDto);
+      // Le changement de topic n'a d'effet que si l'on quitte l'ancien et rejoint le nouveau:
+      // sans cela le serveur resterait à l'écoute d'un topic que le matériel n'utilise plus.
+      if (topicChanged) {
+        this.stripeService.unsubscribeController(system, previousTopic);
+        await this.stripeService.subscribeController(system, controller);
+      }
+      console.log(systemLog(system.code), `Contrôleur ${controller.id} modifié${topicChanged ? ` (topic: ${previousTopic} -> ${newTopic})` : ''}.`);
+      return controller;
+    } catch (error) {
+      const message = `Echec de mise à jour du contrôleur ${controllerId}: ${error.message}`;
+      console.log(message);
+      throw new HttpException(message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  /**
+   * Supprime un contrôleur. Refusé s'il porte des casiers: l'historique des parties remonte
+   * par game_sessions -> lockers -> controllers, le même motif que la suppression d'un meuble.
+   */
+  @Delete(':id/controllers/:controllerId')
+  @Roles(['SUPER_ADMIN'])
+  async removeController(@Param('id') id: string, @Param('controllerId') controllerId: string) {
+    const system = this.systemService.findOneById(+id);
+    if (!system)
+      throw new HttpException(`Meuble introuvable (id: ${id})`, HttpStatus.NOT_FOUND);
+    const controller = system.controllers?.find((c) => c.id == +controllerId);
+    if (!controller)
+      throw new HttpException(`Contrôleur ${controllerId} introuvable sur le meuble ${system.code}.`, HttpStatus.NOT_FOUND);
+    if (controller.lockers?.length > 0)
+      throw new HttpException({
+        error: true,
+        code: 'HAS_LOCKERS',
+        message: `Suppression interdite: le contrôleur ${controller.id} porte ${controller.lockers.length} casier(s) et l'historique des parties en dépend.`
+      }, HttpStatus.CONFLICT);
+    try {
+      const deleteResult = await this.controllerService.remove(controller.id);
+      // Purge du cache et désabonnement: sans eux, le contrôleur supprimé continuerait de
+      // répondre aux messages MQTT jusqu'au prochain redémarrage.
+      this.systemService.removeController(controller.id);
+      this.stripeService.unsubscribeController(system, controller.controllerTopic);
+      console.log(systemLog(system.code), `Contrôleur ${controller.id} supprimé (topic: ${controller.controllerTopic}).`);
+      return deleteResult;
+    } catch (error) {
+      const message = `Echec de suppression du contrôleur ${controllerId}: ${error.message}`;
+      console.log(message);
+      throw new HttpException(message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
   }
 

@@ -1,7 +1,7 @@
 import { Account } from "src/account/entities/account.entity";
 import { Card } from "src/card/entities/card.entity";
 import { Controller } from "src/controller/entities/controller.entity";
-import { ButtonOrder, SessionStartMode, SystemStatus } from "src/types";
+import { ButtonOrder, SessionStartMode, SystemProtocol, SystemStatus } from "src/types";
 import { User } from "src/user/entities/user.entity";
 import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm";
 
@@ -59,6 +59,9 @@ export class System {
     //Mode de commande des casiers (1: V1 {action,event,weight,}, 2: gache,etat_contacts,etat_balances)
     @Column({ name: 'controller_software_version', type: 'tinyint', default: 2 })
     controllerSoftwareVersion: number;
+    //Protocole MQTT: sépare les topics de commande et d'événement, et la forme des charges utiles
+    @Column({ type: 'enum', enum: SystemProtocol, default: SystemProtocol.LEGACY })
+    protocol: SystemProtocol;
     //Mode de positionnement des boutons (1: ok-cancel, 2: cancel-ok)
     @Column({ name: 'buttons_order', type: 'enum', enum: ButtonOrder, default: ButtonOrder.OK_CANCEL })
     buttonsOrder: ButtonOrder;

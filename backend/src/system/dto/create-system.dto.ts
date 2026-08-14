@@ -1,6 +1,6 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { Account } from "src/account/entities/account.entity";
-import { ButtonOrder, SessionStartMode } from "src/types";
+import { ButtonOrder, SessionStartMode, SystemProtocol } from "src/types";
 
 export class CreateSystemDto {
     //Identification: obligatoires, les colonnes correspondantes sont NOT NULL
@@ -32,6 +32,8 @@ export class CreateSystemDto {
     buttonsOrder?: ButtonOrder;
     @ApiProperty({ nullable: true, description: "1 = {action,value}, 2 = {gache}" })
     controllerSoftwareVersion?: number;
+    @ApiProperty({ nullable: true, enum: SystemProtocol, description: "legacy = un topic par entité; nextpool = <base>/action et <base>/event" })
+    protocol?: SystemProtocol;
     //Tarification et durées
     @ApiProperty({ nullable: true })
     reservedAmountValue?: number;

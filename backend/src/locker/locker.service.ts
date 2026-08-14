@@ -26,13 +26,10 @@ export class LockerService {
 
   findOneByCodeAndControllerTopic(code: number, controllerTopic: string) {
     const system = this.systemService.findOneByControllerTopic(controllerTopic);
-    for (const controller of system.controllers) {
-      if (controller.controllerTopic === controllerTopic) {
-        const locker = controller.lockers.find(locker => locker.code === code);
-        if (locker) return locker;
-      }
-    }
-    return null; // Si aucun casier correspondant n'est trouvé
+    if (!system) return null;
+    const controller = this.systemService.findControllerInSystemByTopic(system, controllerTopic);
+    if (!controller) return null;
+    return controller.lockers.find(locker => locker.code === code) || null; // null si aucun casier correspondant
   }
 
   async create(createLockerDto: CreateLockerDto): Promise<Locker> {

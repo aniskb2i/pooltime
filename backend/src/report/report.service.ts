@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CreateReportDto } from './dto/create-report.dto';
+import { SystemStatus } from 'src/types';
 import { UpdateReportDto } from './dto/update-report.dto';
 import { EntityManager } from 'typeorm';
 import moment from 'moment';
@@ -17,7 +18,10 @@ export class ReportService {
   async getCounters(accountId?: number): Promise<any> {
     const query = `
     SELECT
-        (SELECT COUNT(*) FROM lockers l JOIN controllers c ON c.id=l.controller_id ${accountId ? 'JOIN systems s ON c.system_id = s.id WHERE s.account_id=' + accountId : ''}) as lockersCount,
+        (SELECT COUNT(*) FROM lockers l
+            JOIN controllers c ON c.id = l.controller_id
+            JOIN systems s ON s.id = c.system_id
+            WHERE s.status <> '${SystemStatus.RETIRED}'${accountId ? ' AND s.account_id=' + accountId : ''}) as lockersCount,
         (SELECT COALESCE(COUNT(*),0) FROM game_sessions gs ${accountId ? 'JOIN lockers l ON l.id=gs.locker_id JOIN controllers c ON c.id=l.controller_id JOIN systems s ON c.system_id = s.id WHERE s.account_id=' + accountId + ' AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR))) as todaySessionsCount,
         (SELECT COALESCE(COUNT(*),0) FROM game_sessions gs ${accountId ? 'JOIN lockers l ON l.id=gs.locker_id JOIN controllers c ON c.id=l.controller_id JOIN systems s ON c.system_id = s.id WHERE s.account_id=' + accountId + ' AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR)) AND (gs.status='playing' OR gs.status='processing')) as currentSessionsCount,
         (SELECT COALESCE(ROUND(SUM(p.amount_net),2),0) FROM payments p LEFT JOIN game_sessions gs ON p.game_session_id=gs.id ${accountId ? 'LEFT JOIN lockers l ON l.id=gs.locker_id LEFT JOIN controllers c ON c.id=l.controller_id LEFT JOIN systems s ON c.system_id = s.id WHERE s.account_id=' + accountId + ' AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR)) AND p.cashable='1') as todayIncome;

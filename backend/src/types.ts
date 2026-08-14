@@ -31,6 +31,17 @@ export enum SessionStartMode {
     BUTTONS = 'buttons'
 }
 
+/**
+ * Protocole MQTT parlé par un meuble.
+ * - legacy   : un topic unique par entité, utilisé dans les deux sens
+ * - nextpool : les sens sont séparés, <base>/action en commande et <base>/event en événement,
+ *              et les charges utiles sont indexées par code de casier
+ */
+export enum SystemProtocol {
+    LEGACY = 'legacy',
+    NEXTPOOL = 'nextpool'
+}
+
 export enum ButtonOrder {
     OK_CANCEL = 'ok_cancel',
     CANCEL_OK = 'cancel_ok'

@@ -31,6 +31,11 @@ const CONTROLLER_VERSIONS = [
     { label: "Version 2 — {gache}", value: 2 }
 ];
 
+const PROTOCOLS = [
+    { label: "Legacy — un topic unique par entité", value: 'legacy' },
+    { label: "NextPool — <base>/action et <base>/event", value: 'nextpool' }
+];
+
 export default function SystemForm({ system, visible, onHide, mutateKey }: { system: System, visible: boolean, onHide: () => void, mutateKey: string }) {
     const [loading, setLoading] = useState(false);
     const [serverError, setServerError] = useState<string | null>(null);
@@ -52,6 +57,7 @@ export default function SystemForm({ system, visible, onHide, mutateKey }: { sys
             sessionStartMode: system.sessionStartMode || 'screen_touch',
             buttonsOrder: system.buttonsOrder || 'ok_cancel',
             controllerSoftwareVersion: system.controllerSoftwareVersion || 2,
+            protocol: system.protocol || 'legacy',
             reservedAmountValue: system.reservedAmountValue,
             unitAmountValue: system.unitAmountValue,
             minAmountValue: system.minAmountValue,
@@ -89,6 +95,7 @@ export default function SystemForm({ system, visible, onHide, mutateKey }: { sys
                 sessionStartMode: values.sessionStartMode,
                 buttonsOrder: values.buttonsOrder,
                 controllerSoftwareVersion: values.controllerSoftwareVersion,
+                protocol: values.protocol,
                 reservedAmountValue: values.reservedAmountValue,
                 unitAmountValue: values.unitAmountValue,
                 minAmountValue: values.minAmountValue,
@@ -199,6 +206,15 @@ export default function SystemForm({ system, visible, onHide, mutateKey }: { sys
 
                     <TabPanel header="Dispositif">
                         <div className="grid p-fluid">
+                            <div className="field col-12">
+                                <label htmlFor="protocol">Protocole MQTT</label>
+                                <Dropdown id="protocol" name="protocol" value={formik.values.protocol} options={PROTOCOLS} onChange={formik.handleChange} />
+                                <small className="text-color-secondary">
+                                    En mode NextPool, les topics saisis dans l&apos;onglet Identification sont des <b>bases</b> :
+                                    le serveur publie sur <code>&lt;base&gt;/action</code> et écoute <code>&lt;base&gt;/event</code>.
+                                    En mode Legacy, la valeur est utilisée telle quelle dans les deux sens.
+                                </small>
+                            </div>
                             <div className="field col-12 md:col-6">
                                 <label htmlFor="sessionStartMode">Mode de démarrage d&apos;une partie</label>
                                 <Dropdown id="sessionStartMode" name="sessionStartMode" value={formik.values.sessionStartMode} options={SESSION_START_MODES} onChange={formik.handleChange} />

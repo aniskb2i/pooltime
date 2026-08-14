@@ -4,7 +4,7 @@ import { UpdateGameSessionDto } from './dto/update-game-session.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { GameSession } from './entities/game-session.entity';
 import { EntityManager, Repository } from 'typeorm';
-import { SessionStatus } from 'src/types';
+import { SessionStatus, SystemStatus } from 'src/types';
 import moment from 'moment';
 
 @Injectable()
@@ -109,7 +109,7 @@ export class GameSessionService {
       LEFT JOIN game_sessions gs ON l.id = gs.locker_id
       LEFT JOIN controllers c ON c.id = l.controller_id
       LEFT JOIN systems s ON s.id = c.system_id
-      WHERE s.account_id = ${accountId}
+      WHERE s.account_id = ${accountId} AND s.status <> '${SystemStatus.RETIRED}'
       GROUP BY lockerId
       ORDER BY l.id;
     `;

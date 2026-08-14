@@ -48,9 +48,9 @@ export class ReportController {
 
   @Get('income/monthly')
   @Roles(['SUPER_ADMIN', 'ACCOUNT_ADMIN'])
-  async generateMonthlyIncomeByYear(@Req() req, @Query('year') year: number) {
+  async generateMonthlyIncomeByYear(@Req() req, @Query('year') year: string) {
     try {
-      return await this.reportService.incomeByMonth(req.user.accountId, year);
+      return await this.reportService.incomeByMonth(req.user.accountId, +year);
     } catch (error) {
       console.log("Erreur monthly income", error.message);
       return { error: true, message: error.message };

@@ -2,11 +2,13 @@
 
 Backlog commun aux deux dépôts (`backend/` et `web/`). Alimenté au fil de l'eau.
 
-Convention : `- [ ]` à faire, `- [x]` fait (déplacer alors la ligne vers `CHANGELOG.md` avec la date).
+Convention : `- [ ]` à faire, `- [x]` fait — la ligne **reste en place**, datée et renvoyant au
+`CHANGELOG.md`, pour que l'avancement se lise ici. Elle n'est retirée que lorsque la section entière
+n'a plus d'intérêt.
 Préfixes de périmètre : **[BACK]**, **[WEB]**, **[BDD]**, **[INFRA]**.
 Quand une tâche vient d'un constat de code, indiquer le fichier et la ligne.
 
-Dernière mise à jour : 2026-08-12
+Dernière mise à jour : 2026-08-14
 
 ---
 
@@ -17,20 +19,104 @@ Dernière mise à jour : 2026-08-12
 Les étapes 1 (désactivation / retrait) et 2 (CRUD SUPER_ADMIN + écran d'administration) sont livrées,
 voir `CHANGELOG.md` du 2026-08-12.
 
-- [ ] **[BACK]** Un contrôleur ajouté à un meuble après la création de celui-ci n'est pas abonné à son
-      topic MQTT : il faut redémarrer l'application. Prévoir un réabonnement à la création d'un
-      contrôleur, ou une route de resynchronisation.
+### Configuration d'un contrôleur — débloquée
+
+- [x] **2026-08-14** — Le mappage des canaux (casiers, balances, LEDs) s'édite depuis `/lockers`,
+      contrôleur par contrôleur. Le prototype `ControllerMappingForm` et la page `/controllers`,
+      qui n'enregistraient rien, sont supprimés. **Rappel** : un `lockerMapping` vide fait toujours
+      ignorer les trames `etat_contacts` au format tableau — sans effet sur les meubles `nextpool`,
+      dont les trames sont indexées par numéro de casier.
+- [x] **2026-08-14** — `PATCH` et `DELETE /systems/:id/controllers/:controllerId` synchronisent le
+      cache mémoire, refusent un topic déjà pris et la suppression d'un contrôleur portant des
+      casiers, et **réabonnent le serveur quand le topic change**. Les anciennes routes
+      `/controllers/:id`, qui écrivaient en base sans toucher au cache, sont supprimées.
+
+### Points ouverts
+
 - [ ] **[BACK+WEB]** Reprise des cartes RFID et des utilisateurs vers un autre meuble au moment du
       retrait (`cards.system_id`, `users.system_id`). Sans risque pour l'historique : les parties
       référencent `card_id` directement.
-- [ ] **[WEB]** Vérifier l'écran `/systems` en conditions réelles : création d'un meuble, édition,
-      mise hors service avec parties en cours (retour 409), forçage, remise en exploitation.
-      Rien n'a été exécuté, seules les compilations passent.
-- [ ] **[BACK]** Vérifier qu'aucune autre route ne laisse ressortir `stripeSecretKey`.
-      `SystemController` et `AccountController` sont traités ; `GameSessionService.findOne()` limite
-      déjà la relation `account` à son `id`. Restent les routes non relues.
+- [ ] **[WEB]** Éprouver les **cas de refus** de l'écran `/systems` : mise hors service avec parties
+      en cours (409), forçage. Le parcours nominal — création, édition, remise en exploitation — est
+      validé en production le 2026-08-14 ; les refus ne se sont pas encore présentés.
+- [x] **2026-08-13** — Audit des paramètres de route déclarés `number` alors qu'ils arrivent en
+      chaîne : cinq corrigés (`open-locker/:id`, `cards?system_id`, `game-sessions/current?system_id`,
+      `reports/income/monthly?year`, `stripe/payment-intents?limit`). C'est la classe de défaut qui
+      avait produit le bogue `pendingLockers`.
+- [x] **2026-08-13** — Les couleurs de LED sont réappliquées après chaque `boot` : elles ne
+      survivent pas au redémarrage d'une carte.
+- [x] **2026-08-14** — `getLockerBalanceState()`, code mort qui publiait sur un topic brut sans
+      résolution de protocole, supprimé. Doublon `reports/sales/month/page copy.tsx` supprimé.
+- [x] **2026-08-14** — Outillage TypeScript : `useUnknownInCatchVariables` rendu explicite (72
+      erreurs `Property 'message' does not exist on type 'unknown'` sous `strict`), `baseUrl`
+      remplacé par `paths` (déprécié en TS 7), et `moduleNameMapper` ajouté à Jest — sans lui aucun
+      test ne pouvait importer par l'alias `src/...`.
+- [ ] **[BACK]** Décider s'il faut un `ValidationPipe` global. Il n'y en a aucun : tout `@Param()`
+      et tout `@Body()` arrive **non converti**. L'audit des paramètres mal déclarés est **fait**
+      (2026-08-13, cinq corrigés), et les `Map` alimentées depuis une route sont saines ; reste le
+      choix de fond, qui transformerait les corps de requête sur toutes les routes alors que
+      `SystemService.update()` filtre déjà à la main et que les DTO n'ont aucun décorateur de
+      validation. — `backend/src/main.ts` (pas de `app.useGlobalPipes`)
+- [ ] **[INFRA]** `SYS_BLOIS_02`, casier 5 : la cellule de pesée publie `{"valide":false}` en
+      permanence (constaté le 2026-08-13, cartes par ailleurs saines, `rssi` -54/-60). Intervention
+      matérielle. Les neuf autres casiers mesurent normalement.
+- [x] **2026-08-14** — Fuite corrigée : `GET /api/users/:id` renvoyait le compte client entier,
+      `stripe_secret_key` comprise, et **toutes** les routes utilisateur renvoyaient le mot de passe
+      haché. `UserController.toResponse()` masque les deux, sur le modèle de `SystemController`.
+      Couvert par `user.controller.spec.ts`. Routes relues et saines : réponse de connexion
+      (construite champ par champ), `SystemController`, `AccountController`.
+- [ ] **[BACK]** **Autorisations** : `RolesGuard` laisse passer quand aucun rôle n'est déclaré, et
+      15 routes n'en déclarent aucun — dont les 5 d'`AccountController`, les 5 de `LogController` et
+      4 des 5 de `UserController`, suppression comprise. S'y ajoute l'absence de cloisonnement par
+      compte sur les accès unitaires. **Conception écrite dans `AMELIORATIONS.md`** (2026-08-14) :
+      matrice rôle × route à valider avec l'exploitation avant tout code.
 
 ---
+
+### Support du meuble NextPool 2en1
+
+Conception détaillée dans [`AMELIORATIONS.md`](AMELIORATIONS.md#support-du-meuble-nextpool-2en1-firmware-nextpool_meuble_10),
+à partir de `docs/NextPool_Guide_MQTT.pdf`. Même meuble que celui raccordé au broker sécurisé : les
+deux chantiers sont indissociables.
+
+- [x] **2026-08-14** — Question de l'écran et du lecteur RFID **tranchée par le terrain** : ce sont
+      bien un dispositif séparé, avec son propre `deviceTopic`, à côté de la paire `/action`
+      `/event` du meuble. Le parcours client n'a donc pas à être repensé autour des deux boutons.
+      L'affichage, en revanche, ne fonctionne pas comme sur les meubles existants : le boîtier
+      télécharge un BMP 8 bits à une URL HTTP qu'on lui transmet.
+- [x] **Étape A livrée** — discriminant `systems.protocol`, dérivation des topics `/action` et
+      `/event`, résolution entrante tolérante au suffixe, branche `json.event` assouplie.
+      Voir `CHANGELOG.md` du 2026-08-12.
+- [x] **Étape B livrée** — charges utiles indexées par code de casier (contacts, balances, LEDs),
+      champ `valide` traité, garde-fou de pesée après ouverture, affichage par URL et BMP 8 bits.
+      Voir `CHANGELOG.md` du 2026-08-13.
+- [x] **2026-08-14** — Statut « hors service » : `LockerStatus.DAMAGED` existait déjà mais n'était
+      ni posable ni visible. Il se gère maintenant depuis `/lockers` (SUPER_ADMIN), éteint la LED,
+      grise la carte et inerte ses commandes. **Distinct** du point ci-dessous : il dit que le
+      casier est hors d'usage, pas que sa pesée est indisponible.
+- [ ] **[BACK]** Introduire un troisième état de casier. Le modèle n'a que `full: true/false` : une
+      cellule muette (`valide: false`) reste indiscernable d'un casier vide. `applyBalanceMeasure()`
+      conserve désormais l'état connu au lieu de conclure à tort, mais **rien ne signale la panne à
+      l'exploitant** : le casier garde indéfiniment son dernier état et reste attribuable. Prévoir
+      l'état et sa remontée sur l'écran `/lockers`. Deux formes possibles à trancher : une valeur
+      supplémentaire dans `LockerStatus` (qui porte déjà `damaged`, mais dit l'état du casier, pas
+      celui de la mesure), ou une colonne distincte — la seconde évite de confondre « casier hors
+      service » et « pesée indisponible ».
+      — `backend/src/stripe/stripe.service.ts` (`applyBalanceMeasure`)
+- [ ] **[BACK]** Exploiter `hb` et `offline` pour alimenter `SystemStatus`, aujourd'hui jamais
+      renseigné. Le contenu des battements est déjà traité et journalisé depuis le 2026-08-13, mais
+      **aucune surveillance** n'en découle : une carte muette ne déclenche rien. Cadence réelle
+      constatée : ~15 s par carte, et non 30 s.
+- [ ] **[BACK]** Format de `show_msg` inconnu : la commande n'existe ni dans le code, ni dans les
+      documents versionnés. Nécessaire pour envoyer des messages courts à l'appui des boutons plutôt
+      qu'un BMP par écran. À obtenir de l'équipe matériel.
+- [x] **2026-08-14** — `DEVICE_IMAGES_BASE_URL` renseignée en production : les écrans s'affichent
+      sur le boîtier nextpool, vérifié en clientèle. **Le `.env` local reste vide** : sur un poste de
+      développement, l'accueil ne s'affichera pas tant qu'elle ne l'est pas.
+- [x] **2026-08-14** — Libellés des trois écrans construits pour nextpool (« Veuillez patienter »,
+      « Présentez votre carte bancaire sur le lecteur. », « Casier n° N ») validés en clientèle. Ils
+      remplacent `loading.jpg`, `payment.jpg` et `c{code}.jpg`, dont le contenu ne vivait que dans la
+      mémoire des dispositifs existants.
 
 ### Support de plusieurs brokers MQTT
 
@@ -40,9 +126,13 @@ client concerné doit y être migré.
 
 - [ ] **[INFRA]** Monter un mosquitto de test. **Préalable à tout le reste** : sans lui, le premier
       essai de la refonte MQTT se ferait sur du matériel en clientèle.
-- [ ] **[BACK]** Étape 0 — lire `MQTT_BROKER_USERNAME` / `MQTT_BROKER_PASSWORD` et les transmettre à
-      `connect()`. Trois lignes, indépendantes du reste, permettent de valider la connexion mqtts.
-- [ ] **[BACK]** Étape 1 — extraire un `MqttService` de `StripeService`, à iso-fonctionnalité.
+- [x] **Étape 0 livrée** — `MQTT_BROKER_USERNAME` / `MQTT_BROKER_PASSWORD` lus et transmis à
+      `connect()`, documentés dans `.env.example`. Voir `CHANGELOG.md` du 2026-08-13. **Reste à
+      éprouver** : aucune connexion authentifiée n'a encore été établie, le broker actuel étant
+      anonyme et les deux variables commentées dans le `.env` local.
+- [x] **Étape 1 livrée** — `MqttService` extrait à iso-comportement, transport pur, flèche à sens
+      unique via un `Subject` rxjs, ni `forwardRef` ni `EventEmitter2`. Vérifié par un test qui fige
+      les trames émises. Voir `CHANGELOG.md` du 2026-08-14.
 - [ ] **[BACK+BDD]** Étape 2 — table `brokers`, `systems.broker_id`, `accounts.broker_id`,
       `resolveBroker()`, un client par broker, isolation des pannes.
 - [ ] **[WEB]** Étape 3 — CRUD des brokers (SUPER_ADMIN) et sélection dans `SystemForm`.
@@ -51,13 +141,9 @@ client concerné doit y être migré.
 
 ## À vérifier
 
-- [ ] **[BACK]** Confirmer au premier démarrage que le cycle d'injection `SystemModule` ↔
-      `StripeModule` (`forwardRef`) se résout bien. Le build passe, mais Nest ne résout le graphe
-      qu'au lancement.
 - [ ] **[BDD]** Appliquer l'`ALTER TABLE systems` du `CHANGELOG.md` (2026-08-12) en production si
-      `DATABASE_SYNCHRONIZE=false` sur le serveur.
-- [ ] **[INFRA]** Le dépôt racine n'a **aucun remote** et **aucun commit** : tant que ce n'est pas
-      fait, le monorepo n'existe que sur cette machine. Créer le dépôt distant et pousser.
+      `DATABASE_SYNCHRONIZE=false` sur le serveur. Sans objet en local, où le flag est à `true` et où
+      la colonne `protocol` est déjà en service.
 - [ ] **[INFRA]** Sauvegarder `backend/.env` et `web/.env` hors git (gestionnaire de secrets ou
       copie chiffrée) : ils ne sont plus versionnés depuis le passage en monorepo.
 - [ ] **[INFRA]** Faire tourner les secrets présents dans l'historique des anciens dépôts GitHub
@@ -92,12 +178,14 @@ puisque rien n'est poussé.
       authentifié (SUPERVISOR compris) peut lister, créer, modifier et **supprimer** des comptes
       clients. Le menu ne montre l'écran qu'au SUPER_ADMIN, mais rien n'empêche l'appel direct.
       Correction évidente : `@Roles(['SUPER_ADMIN'])` sur la classe — à valider d'abord, car cela
-      change les autorisations en production. — `backend/src/account/account.controller.ts:9`
+      change les autorisations en production. Fait partie de la conception d'ensemble sur les
+      autorisations, voir `AMELIORATIONS.md`. — `backend/src/account/account.controller.ts:9`
 - [ ] **[BACK]** `findOneByRfidCode()` cherche une carte par son code **sans filtrer par système** :
       une carte enregistrée sur un meuble — y compris celui d'un autre compte client — est acceptée
       par n'importe quel dispositif. — `backend/src/card/card.service.ts:31`
-- [ ] **[INFRA]** Les deux `.env` sont commités avec des valeurs réelles (`DATABASE_URL`,
-      `APP_API_KEY`, `JWT_SECRET_KEY`). À sortir du versionnement et à faire tourner.
+- [x] Les deux `.env` sont sortis du versionnement, remplacés par des `.env.example` (commit
+      `695b91e`). **Faire tourner les valeurs reste à faire** : elles figurent dans l'historique des
+      anciens dépôts, voir la ligne correspondante plus haut.
 - [ ] **[BACK+WEB]** Les valeurs de repli de `APP_API_KEY` codées en dur divergent d'un caractère
       entre `web/src/auth.config.ts:18` (`...T5VG`) et
       `backend/src/auth/jwt-auth.guard.ts:23` (`...T5V`) : une variable d'environnement manquante
@@ -110,9 +198,10 @@ puisque rien n'est poussé.
 
 ## Dette technique
 
-- [ ] **[BACK]** `StripeService` (~1300 lignes) porte le client MQTT, le protocole matériel, l'écran
-      du dispositif, la machine à états des sessions et les crons. Nom trompeur et responsabilités
-      mélangées : extraire au minimum un `DeviceService` (MQTT + écran) d'un `SessionService`.
+- [ ] **[BACK]** `StripeService` porte encore le protocole matériel, l'écran du dispositif, la
+      machine à états des sessions et les crons. Le client MQTT en est sorti le 2026-08-14
+      (`MqttService`) ; reste à séparer l'écran et le protocole de la machine à états des sessions.
+      Le nom du service reste trompeur.
 - [ ] **[BACK]** L'état d'exploitation vit en mémoire dans `StripeService` (`runningSessions`,
       `systemLocks`, `pendingLockers`, `blinkingLockers`) : le backend est mono-instance, tout
       redémarrage en cours de session perd le contexte. À documenter ou à externaliser avant tout
@@ -120,7 +209,9 @@ puisque rien n'est poussé.
 - [ ] **[BACK]** Aucune migration : le schéma dépend de `DATABASE_SYNCHRONIZE`. Mettre en place les
       migrations TypeORM et passer le flag à `false` en production.
 - [ ] **[BACK]** Les fichiers `*.spec.ts` sont le squelette généré par `nest g resource` (« should be
-      defined », sans dépendances simulées) : aucune couverture réelle. Deux erreurs de compilation
+      defined », sans dépendances simulées) : 24 suites sur 27 échouent sur
+      `Nest can't resolve dependencies`. Seul `stripe.service.spec.ts` teste quelque chose depuis le
+      2026-08-14 (trames émises). Soit simuler les dépendances, soit supprimer l'échafaudage. Deux erreurs de compilation
       préexistantes sous `tsc --noEmit` (hors build de production) :
       `app.controller.spec.ts` référence `getHello()` qui n'existe pas, et `test/app.e2e-spec.ts` a un
       problème de typage `supertest`.

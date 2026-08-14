@@ -4,11 +4,12 @@ import { UpdateSystemDto } from './dto/update-system.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { System } from './entities/system.entity';
 import { DeleteResult, Repository, UpdateResult } from 'typeorm';
-import { LockerStatus, SystemSettings, SystemStatus } from 'src/types';
+import { LockerStatus, SystemProtocol, SystemSettings, SystemStatus } from 'src/types';
 import { Locker } from 'src/locker/entities/locker.entity';
 import { getRandomElement } from 'src/utils';
 import { UpdateLockerDto } from 'src/locker/dto/update-locker.dto';
 import { Controller } from 'src/controller/entities/controller.entity';
+import { UpdateControllerDto } from 'src/controller/dto/update-controller.dto';
 
 @Injectable()
 export class SystemService implements OnModuleInit {
@@ -94,6 +95,41 @@ export class SystemService implements OnModuleInit {
     return this.systems.filter((system) => { return system.account.id == accountId });
   }
 
+  /**
+   * Topic sur lequel publier une commande à destination d'une entité (dispositif ou contrôleur).
+   * Le protocole nextpool sépare les sens: la base stockée en base de données ne suffit plus,
+   * il faut lui ajouter le suffixe. Le legacy publie sur la base elle-même.
+   */
+  commandTopic(system: System, base: string): string {
+    if (!base) return base;
+    return system?.protocol === SystemProtocol.NEXTPOOL ? `${base}/action` : base;
+  }
+
+  /** Topic auquel s'abonner pour recevoir les événements d'une entité. */
+  eventTopic(system: System, base: string): string {
+    if (!base) return base;
+    return system?.protocol === SystemProtocol.NEXTPOOL ? `${base}/event` : base;
+  }
+
+  /** Tous les topics à écouter pour un meuble: son dispositif et chacun de ses contrôleurs. */
+  eventTopics(system: System): string[] {
+    return [
+      ...(system.controllers?.map((controller) => this.eventTopic(system, controller.controllerTopic)) || []),
+      this.eventTopic(system, system.deviceTopic)
+    ].filter(Boolean);
+  }
+
+  /**
+   * Un topic reçu correspond-il à cette base ? On accepte la base nue autant que ses deux formes
+   * suffixées, afin que les appelants qui passent déjà une valeur stockée continuent de résoudre.
+   */
+  private topicMatches(system: System, base: string, topic: string): boolean {
+    if (!base || !topic) return false;
+    return topic === base
+      || topic === this.eventTopic(system, base)
+      || topic === this.commandTopic(system, base);
+  }
+
   findOneById(id: number): System {
     return this.systems.find((system) => { return system.id == id });
   }
@@ -104,14 +140,18 @@ export class SystemService implements OnModuleInit {
 
   findOneByControllerTopic(controllerTopic: string): System {
     return this.systems.find(system =>
-      system.controllers.some(controller =>
-        controller.controllerTopic === controllerTopic
+      system.controllers?.some(controller =>
+        this.topicMatches(system, controller.controllerTopic, controllerTopic)
       )
     );
   }
 
   findOneByDeviceTopic(deviceTopic: string): System {
-    return this.systems.find((s) => { return s.deviceTopic === deviceTopic });
+    return this.systems.find((system) => this.topicMatches(system, system.deviceTopic, deviceTopic));
+  }
+
+  findOneByControllerId(controllerId: number): System {
+    return this.systems.find((system) => system.controllers?.some((controller) => controller.id == controllerId));
   }
 
   /**
@@ -121,8 +161,8 @@ export class SystemService implements OnModuleInit {
    */
   findOneByAnyTopic(topic: string): System {
     return this.systems.find(system =>
-      system.deviceTopic === topic ||
-      system.controllers?.some(controller => controller.controllerTopic === topic)
+      this.topicMatches(system, system.deviceTopic, topic) ||
+      system.controllers?.some(controller => this.topicMatches(system, controller.controllerTopic, topic))
     );
   }
 
@@ -239,6 +279,55 @@ export class SystemService implements OnModuleInit {
     }
   }
 
+  /**
+   * Ajoute un contrôleur au cache mémoire. Sans cela, un contrôleur créé n'apparaitrait dans
+   * GET /systems qu'après redémarrage, et addLocker() ne le trouverait pas: le casier serait
+   * enregistré en base mais invisible du reste de l'application.
+   */
+  addController(systemId: number, controller: Controller) {
+    const system = this.findOneById(systemId);
+    if (!system) {
+      console.warn(`SystemService.addController: meuble ${systemId} introuvable dans le cache.`);
+      return;
+    }
+    // Les handlers MQTT parcourent controller.lockers en synchrone: le tableau doit exister.
+    system.controllers = [...(system.controllers || []), { ...controller, lockers: controller.lockers || [] }];
+    console.log(`Contrôleur ${controller.id} (topic: ${controller.controllerTopic}) ajouté au meuble ${system.code}`);
+  }
+
+  findControllerById(controllerId: number): Controller {
+    return this.systems.flatMap((system) => system.controllers || []).find((controller) => controller.id == controllerId);
+  }
+
+  /**
+   * Applique une modification de contrôleur au cache mémoire, **sur place** — même raison que
+   * `updateLocker()`: les handlers MQTT détiennent des références directes à ces objets. Sans cela,
+   * un mappage modifié ne serait pris en compte qu'au prochain redémarrage.
+   */
+  updateController(controllerId: number, changes: UpdateControllerDto) {
+    const controller = this.findControllerById(controllerId);
+    if (!controller) {
+      console.warn(`SystemService.updateController: contrôleur ${controllerId} introuvable dans le cache.`);
+      return;
+    }
+    const fields: (keyof UpdateControllerDto & keyof Controller)[] = ['controllerTopic', 'lockerMapping', 'scaleMapping', 'ledMapping'];
+    fields.forEach((field) => {
+      if (changes[field] !== undefined)
+        (controller as any)[field] = changes[field];
+    });
+  }
+
+  /**
+   * Retire un contrôleur du cache mémoire. Sans cette purge, un contrôleur supprimé en base
+   * continuerait de répondre aux messages MQTT jusqu'au prochain redémarrage — exactement le
+   * défaut corrigé sur `remove()` pour les meubles.
+   */
+  removeController(controllerId: number) {
+    const system = this.findOneByControllerId(controllerId);
+    if (!system) return;
+    system.controllers = system.controllers.filter((controller) => controller.id != controllerId);
+  }
+
   addLocker(controllerId: number, locker: Locker) {
     this.systems = this.systems.map(system =>
       system.controllers.some(controller => controller.id == controllerId) ?
@@ -258,56 +347,51 @@ export class SystemService implements OnModuleInit {
     console.log("Locker added successfully");
   }
 
+  /**
+   * Applique une modification de casier au cache mémoire, **sur place** — comme le fait `update()`
+   * pour un meuble, et pour la même raison: les handlers MQTT, les sessions en cours et l'ouverture
+   * manuelle détiennent des références directes à ces objets (`controller.lockers`, `locker`).
+   * L'implémentation précédente reconstruisait `this.systems` par recopie, ce qui rendait obsolète,
+   * sans le signaler, toute référence déjà obtenue — y compris le `controller` que le handler MQTT
+   * traverse d'un casier à l'autre au sein d'une même trame.
+   *
+   * Seuls les champs réellement fournis sont recopiés. C'est ce qui manquait: `rawEmpty` était
+   * écrasé par `lockerData.rawEmpty` — donc par `undefined` sur une simple mise à jour d'état —
+   * et `blinkColorCode` l'était sans condition. Le cache perdait ainsi son repère « vide » dès la
+   * première pesée, et `closestVariable()` ne pouvait plus conclure qu'un casier était vide.
+   */
   updateLocker(lockerData: UpdateLockerDto) {
-    // Trouver le système qui contient le contrôleur ayant le casier à mettre à jour
-    const targetSystem = this.systems.find(system =>
-      system.controllers.some(controller =>
-        controller.lockers.some(locker => locker.id == lockerData.id)
-      )
-    );
+    const locker = this.findLockerByLockerId(lockerData.id);
+    if (!locker) return; // Casier inconnu du cache: rien à faire
 
-    if (!targetSystem) return; // Si aucun système ne correspond, ne rien faire
+    // Liste explicite: le DTO peut porter des clés étrangères à l'entité (controllerId, controller),
+    // qui n'ont rien à faire dans le cache.
+    const fields: (keyof UpdateLockerDto & keyof Locker)[] = [
+      'code', 'full', 'opened', 'status', 'enabled', 'direction',
+      'lastOpenDatetime', 'lastCloseDatetime',
+      'rawEmpty', 'rawMinusOne', 'rawFull', 'rawPlusOne', 'blinkColorCode'
+    ];
+    fields.forEach((field) => {
+      if (lockerData[field] !== undefined)
+        (locker as any)[field] = lockerData[field];
+    });
+  }
 
-    // Mettre à jour les systèmes
-    this.systems = this.systems.map(system =>
-      system.id === targetSystem.id
-        ? {
-          ...system,
-          controllers: system.controllers.map(controller =>
-            controller.lockers.some(locker => locker.id == lockerData.id)
-              ? {
-                ...controller,
-                lockers: controller.lockers.map(locker =>
-                  locker.id == lockerData.id
-                    ? {
-                      ...locker,
-                      code: lockerData.code || locker.code,
-                      full: lockerData.full !== undefined ? lockerData.full : locker.full,
-                      opened: lockerData.opened !== undefined ? lockerData.opened : locker.opened,
-                      status: lockerData.status || locker.status,
-                      enabled: lockerData.enabled !== undefined ? lockerData.enabled : locker.enabled,
-                      direction: lockerData.direction || locker.direction,
-                      rawEmpty: lockerData.rawEmpty || lockerData.rawEmpty,
-                      rawMinusOne: lockerData.rawMinusOne || locker.rawMinusOne,
-                      rawFull: lockerData.rawFull || locker.rawFull,
-                      rawPlusOne: lockerData.rawPlusOne || locker.rawPlusOne,
-                      blinkColorCode: lockerData.blinkColorCode,
-                    }
-                    : locker
-                ),
-              }
-              : controller
-          ),
-        }
-        : system
+  /**
+   * Retrouve, dans un meuble déjà résolu, le contrôleur correspondant à un topic reçu.
+   * À utiliser systématiquement plutôt qu'une égalité stricte sur `controllerTopic`: en mode
+   * nextpool le topic entrant porte le suffixe `/event` alors que la base stocke le topic nu,
+   * si bien qu'une comparaison directe échoue toujours alors que le meuble, lui, a été trouvé.
+   */
+  findControllerInSystemByTopic(system: System, topic: string): Controller | undefined {
+    return system?.controllers?.find(
+      controller => this.topicMatches(system, controller.controllerTopic, topic)
     );
   }
 
   findControllerByTopic(controllerTopic: string): Controller | undefined {
     for (const system of this.systems) {
-      const controller = system.controllers.find(
-        controller => controller.controllerTopic === controllerTopic
-      );
+      const controller = this.findControllerInSystemByTopic(system, controllerTopic);
       if (controller) {
         return controller;
       }
@@ -325,7 +409,7 @@ export class SystemService implements OnModuleInit {
 
   findLockerByControllerTopicAndCode(controllerTopic: string, lockerCode: number) {
     for (const system of this.systems) {
-      const controller = system.controllers.find(c => c.controllerTopic === controllerTopic);
+      const controller = this.findControllerInSystemByTopic(system, controllerTopic);
       if (controller && controller.lockers.some(l => l.code == lockerCode))
         return controller.lockers.find(l => l.code == lockerCode);
     }

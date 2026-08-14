@@ -90,10 +90,10 @@ export class StripeController {
 
   @Get('payment-intents')
   @Roles(['ACCOUNT_ADMIN'])
-  async getPaymentIntents(@Request() req, @Query('limit') limit: number, @Query('startingAfter') startingAfter?: string) {
+  async getPaymentIntents(@Request() req, @Query('limit') limit: string, @Query('startingAfter') startingAfter?: string) {
     const stripe = await this.stripeService.getStripeInstance(req.user.accountId);
     const response = await stripe.paymentIntents.list({
-      limit: limit,
+      limit: limit ? +limit : undefined,
       starting_after: startingAfter || undefined,
       expand: ['data.charges']
     });
@@ -211,7 +211,8 @@ export class StripeController {
     const topic = "topic_PT-BLOIS-LOISIWALLET2";
     this.stripeService.publish(topic, '{ "affiche_img_env": "" }');
     this.stripeService.publish(topic, buffer);
-    this.stripeService.blink(14000, 'green', topic);
+    // Route de test sur un topic écrit en dur: publication brute, sans résolution de protocole
+    this.stripeService.publish(topic, JSON.stringify({ ledrvb: [0, 255, 0, 500, 500, 14000] }));
     setTimeout(() => {
       this.stripeService.publish(topic, '{ "affiche_img_nom": "app-logo.jpg" }');
     }, 15000);

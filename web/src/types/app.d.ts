@@ -25,6 +25,8 @@ export interface System {
     sessionStartMode?: 'screen_touch' | 'buttons';
     buttonsOrder?: 'ok_cancel' | 'cancel_ok';
     controllerSoftwareVersion?: number;
+    //legacy = un topic unique par entité; nextpool = <base>/action et <base>/event
+    protocol?: 'legacy' | 'nextpool';
     reservedAmountValue?: number;
     unitAmountValue?: number;
     minAmountValue?: number;
@@ -51,12 +53,19 @@ export interface BlockingSession {
 
 export interface Controller {
     id?: number,
-    code: string,
-    terminalId: string,
-    systemTopic: string,
-    deviceTopic: string,
-    account?: Account,
-    lockers: Locker[]
+    //Topic MQTT de la carte électronique: c'est le champ réel de l'entité
+    controllerTopic?: string,
+    lockerMapping?: { [key: string]: number | null },
+    scaleMapping?: { [key: string]: number | null },
+    ledMapping?: { [key: string]: number | null },
+    system?: System,
+    lockers: Locker[],
+    //Champs hérités d'un ancien schéma, conservés le temps de vérifier qui les utilise encore
+    code?: string,
+    terminalId?: string,
+    systemTopic?: string,
+    deviceTopic?: string,
+    account?: Account
 }
 
 export interface Locker {

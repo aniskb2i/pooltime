@@ -48,25 +48,11 @@ export class ControllerController {
     }
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateControllerDto: UpdateControllerDto) {
-    try {
-      return this.controllerService.update(+id, updateControllerDto);
-    } catch (error) {
-      const message = `Echec de mise à jour du controller avec id ${id}: ${error.message}`;
-      console.log(message);
-      throw new Error(message);
-    }
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    try {
-      return this.controllerService.remove(+id);
-    } catch (error) {
-      const message = `Echec de supression du controller avec id ${id}: ${error.message}`;
-      console.log(message);
-      throw new Error(message);
-    }
-  }
+  /*
+   * PATCH et DELETE /controllers/:id ont été retirés le 2026-08-13: ils écrivaient en base sans
+   * toucher au cache mémoire de SystemService, si bien qu'un mappage modifié ou un contrôleur
+   * supprimé restait actif jusqu'au prochain redémarrage. Leurs remplaçants vivent sur
+   * SystemController — PATCH et DELETE /systems/:id/controllers/:controllerId — seul endroit
+   * disposant à la fois de ControllerService et de SystemService sans cycle de modules.
+   */
 }
