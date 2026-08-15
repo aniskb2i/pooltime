@@ -109,7 +109,8 @@ comme état de casier à part entière, que le modèle actuel (`full` booléen) 
   laquelle une commande serait perdue sans notification. Réservé aux meubles nextpool.
 - **Ne jamais décider sur une lecture isolée.** Les aberrations arrivent par rafales de plusieurs
   secondes ; deux ou trois lectures concordantes ne suffisent pas. Le code décide sur une seule
-  mesure.
+  mesure. **Repris par la proposition « Contrôle des boules par bande de tolérance »** en fin de
+  document, qui en fait une condition de fonctionnement et non plus un raffinement.
 - **Espacer les ouvertures d'environ une seconde** : une carte reste sourde ~0,8 s pendant une
   ouverture et ne traite qu'une commande à la fois.
 - **Ni QoS 1 ni rétention** : une commande émise pendant une coupure est perdue sans notification.
@@ -481,3 +482,144 @@ l'urgence conduirait à re-décorer à la hâte — donc trop largement.
   dur** (`nextvd/PZ1DEV001`). Routes de test à retirer ou à protéger.
 - `log` n'expose aucun rôle alors que la table est prévue pour tracer les actions d'exploitation :
   la protéger avant de commencer à s'en servir (voir *Idées* dans `TODO.md`).
+
+---
+
+## Contrôle des boules par bande de tolérance, au lieu de quatre repères
+
+**Statut :** conçu, non réalisé — **Ouvert le :** 2026-08-15
+**Origine :** proposition de l'exploitant pendant la campagne de calibrage, validée sur les données
+réelles du parc (`lockers_export_2026-08-15`, 15 casiers calibrés sur 3 meubles).
+
+### Ce que fait le code aujourd'hui, et pourquoi c'est fragile
+
+`closestVariable()` compare la mesure aux quatre repères d'un casier — `raw_empty`,
+`raw_minus_one`, `raw_full`, `raw_plus_one` — et retient **le plus proche**. C'est un classificateur
+au plus proche voisin, **sans option de rejet** : il répond toujours l'un des quatre états. Un
+plateau lesté d'un objet inconnu, une cellule déréglée, une valeur absurde : tout est ramené de
+force au repère le plus proche et déclaré légitime.
+
+S'y ajoute un défaut de données. Sur les 15 casiers calibrés du parc, l'écart vers le haut
+(`raw_plus_one − raw_full`) et l'écart vers le bas (`raw_full − raw_minus_one`) devraient être
+voisins, puisqu'il s'agit de la même boule. Ils ne le sont pas :
+
+| Meuble / casier | −1 boule | +1 boule |
+|---|---|---|
+| ctrl 3, casier 1 | 44 200 | **135 204** |
+| ctrl 3, casier 2 | 55 200 | **19 800** |
+| ctrl 4, casier 8 | 46 000 | **22 000** |
+
+Ces valeurs n'ont pas été mesurées, elles ont été saisies au jugé — et le classificateur s'en sert.
+Un casier dont `raw_plus_one` n'est qu'à 19 800 au-dessus du plein classera « boule en trop » une
+mesure parfaitement normale. **Deux des quatre repères sont du bruit déguisé en calibrage.**
+
+### La proposition
+
+Un plateau conforme pèse `raw_full`, à une tolérance près. Tout ce qui sort de la bande est une
+anomalie — boule manquante, plateau vide ou absent, objet substitué plus lourd :
+
+```
+|médiane(mesures) − raw_full| ≤ TOLERANCE   ->  plateau conforme
+sinon                                        ->  anomalie
+```
+
+Deux valeurs suffisent : `raw_full` **par casier**, et une `TOLERANCE` **globale**. `raw_minus_one`
+et `raw_plus_one` disparaissent.
+
+On passe d'une **classification** à une **validation** : le système peut enfin répondre « je ne
+reconnais pas cette valeur ». C'est le gain principal ; l'économie de deux mesures par casier n'est
+qu'un bénéfice secondaire.
+
+### Ce que disent les données du parc
+
+Chute réelle provoquée par le retrait d'une boule, sur les 15 casiers calibrés :
+
+| Grandeur | min | médiane | max |
+|---|---|---|---|
+| `raw_full − raw_minus_one` | **38 800** | 50 000 | 67 300 |
+| `(raw_full − raw_empty) / 16` | 48 019 | 55 000 | 66 500 |
+
+Les deux méthodes se recoupent, ce qui confirme au passage les **16 boules** par plateau.
+
+**Avec `TOLERANCE = 4000`, le rapport à la plus petite chute observée est de 9,7 pour 1.** Retirer
+même la boule la plus légère déplace la mesure de près de dix fois la bande.
+
+Une tolérance **globale** est justifiée : les gains des cellules varient d'un facteur 1,7 au plus
+(38 800 à 67 300 points par boule), quand la marge de détection est de 10 pour 1.
+
+### La condition de faisabilité, et la contrainte qu'elle impose
+
+```
+bruit  <  TOLERANCE  <  plus petite chute réelle
+```
+
+Le terme de droite est acquis (38 800 contre 4 000). Le terme de gauche est le point délicat. Au
+repos, plateau immobile, le casier 8 de `SYS_BLOIS_02` a donné 1 573 963, 1 574 115, 1 574 126 —
+puis **1 578 018**, soit 4 055 points d'écart sans que rien n'ait bougé. Trois lectures sur quatre
+tiennent dans 163 points ; la quatrième dépasse à elle seule la bande.
+
+**Conséquence : décider sur la médiane de plusieurs lectures n'est plus un raffinement, c'est une
+condition de fonctionnement.** Sur une lecture isolée, une aberration de ce type accuserait un
+client de fraude. La médiane rejette l'aberration isolée et rend les 4 000 points confortables des
+deux côtés. Cela rejoint — et absorbe — le point « ne jamais décider sur une lecture isolée » resté
+ouvert dans la proposition NextPool.
+
+Les rafales de mesures existent déjà : `handleOpenedLocker()` interroge la balance 3 fois, et
+`handleClosedLocker()` 3 fois également. Il s'agit de les conserver et d'en prendre la médiane, non
+d'en ajouter.
+
+### Ce que la méthode ne peut pas faire
+
+« Hors bande ⇒ anomalie » est vrai. **« Dans la bande ⇒ honnête » est faux** : un objet de masse
+équivalente à une boule passe inaperçu. C'est inhérent à la pesée, pas au schéma retenu, et cela
+doit être dit à l'exploitation plutôt que laissé croire.
+
+### Un diagnostic gratuit
+
+`(raw_full − médiane) / m_moyen`, arrondi, donne le **nombre de boules manquantes** — avec
+`m_moyen = (raw_full − raw_empty) / 16`, déjà calculable. Message d'exploitation autrement plus
+utile qu'« anomalie », pour les mêmes constantes.
+
+C'est la seule raison de conserver `raw_empty` : il ne sert plus à décider, seulement à convertir un
+écart en nombre de boules, et à distinguer « plateau absent » d'un simple manque.
+
+### Migration : aucune nouvelle campagne de mesure
+
+`raw_full` est déjà `P_plein`, et il est renseigné sur les 15 casiers calibrés. `raw_empty` aussi,
+sauf deux. Les colonnes `raw_minus_one` et `raw_plus_one` deviennent inutilisées : les laisser en
+base le temps de valider, puis les supprimer.
+
+Rien à remesurer sur le terrain, et les casiers non calibrés le restent — ils sont déjà signalés
+comme tels par `applyBalanceMeasure()`.
+
+### Impacts sur le code
+
+- `closestVariable()` (`utils.ts`) n'a plus d'appelant : à supprimer.
+- `applyBalanceMeasure()` porte la nouvelle règle et produit **trois verdicts** : conforme, anomalie,
+  mesure indisponible (cellule muette ou casier non calibré). Ce troisième verdict est exactement
+  l'état de casier manquant décrit dans `TODO.md` : les deux sujets se traitent ensemble.
+- Un tampon des dernières mesures par casier, en mémoire, pour la médiane.
+- `LockerForm` : deux champs de calibrage au lieu de quatre.
+- `TOLERANCE` : constante du code dans un premier temps. Si un meuble se révèle plus bruyant que les
+  autres, la porter en colonne sur `systems` plutôt que de l'élargir pour tout le parc.
+- Le nombre de boules (16) est une constante d'exploitation : à sortir du code si un établissement
+  joue avec un autre jeu.
+
+### Solutions écartées
+
+**Garder les quatre repères en ajoutant un seuil de rejet.** Reviendrait à conserver deux valeurs
+dont les données montrent qu'elles sont fausses, et à régler un seuil supplémentaire par-dessus un
+classificateur qu'on remplacerait de toute façon.
+
+**Exprimer la tolérance en grammes.** Les mesures sont des points de convertisseur, propres à chaque
+cellule ; il faudrait un facteur de conversion par casier, soit une valeur de plus à calibrer — ce
+que la proposition cherche justement à éviter.
+
+### Reste à trancher
+
+- **La dérive.** Les cellules fluent avec la température et le temps. Une bande figée finira par
+  produire de fausses anomalies sur un plateau complet. Prévoir un re-tarage périodique sur un état
+  réputé bon — typiquement après une fin de partie normale — ou l'hystérésis proposée par le guide.
+- **Que faire d'une anomalie ?** Refuser la clôture de la partie, alerter le personnel, ou seulement
+  journaliser ? C'est une décision d'exploitation, à prendre avant l'implémentation : elle change ce
+  que voit le client.

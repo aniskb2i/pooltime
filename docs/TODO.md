@@ -94,6 +94,11 @@ deux chantiers sont indissociables.
       ni posable ni visible. Il se gère maintenant depuis `/lockers` (SUPER_ADMIN), éteint la LED,
       grise la carte et inerte ses commandes. **Distinct** du point ci-dessous : il dit que le
       casier est hors d'usage, pas que sa pesée est indisponible.
+- [ ] **[BACK+BDD]** Remplacer les quatre repères de calibrage par une **bande de tolérance** autour
+      de `raw_full` (± 4000 points), décidée sur la médiane de plusieurs lectures. Conception écrite
+      dans `AMELIORATIONS.md` (2026-08-15), validée sur les données du parc : rapport de 9,7 pour 1
+      entre la plus petite chute réelle par boule et la tolérance. Absorbe l'item « ne jamais décider
+      sur une lecture isolée » et fournit le troisième état de casier ci-dessous.
 - [ ] **[BACK]** Introduire un troisième état de casier. Le modèle n'a que `full: true/false` : une
       cellule muette (`valide: false`) reste indiscernable d'un casier vide. `applyBalanceMeasure()`
       conserve désormais l'état connu au lieu de conclure à tort, mais **rien ne signale la panne à
