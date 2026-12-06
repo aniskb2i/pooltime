@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Request, Req, Logger } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Request, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { UserService } from './user.service';
 import { User } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -31,8 +31,35 @@ export class UserController {
     };
   }
 
+  /**
+   * Ces routes n'avaient aucun rôle : un superviseur pouvait modifier ou supprimer n'importe quel
+   * utilisateur, de n'importe quel client, et se donner le rôle de super administrateur.
+   *
+   * Règle : le super administrateur agit sur tous ; l'administrateur de compte, sur les
+   * utilisateurs de son compte seulement, sans toucher à un super administrateur ni en créer un,
+   * et sans déplacer un utilisateur vers un autre compte. Chacun peut lire sa propre fiche.
+   */
+  private async assertCanManage(req: any, targetId: number, dto?: { role?: any; account?: any }): Promise<User> {
+    const target = await this.userService.findOne(targetId);
+    if (!target) throw new NotFoundException('Utilisateur introuvable');
+    if (req.user.role === UserRole.SUPER_ADMIN) return target;
+    if (req.user.role !== UserRole.ACCOUNT_ADMIN) throw new ForbiddenException('Accès refusé');
+    if (!target.account || target.account.id !== Number(req.user.accountId)) {
+      throw new ForbiddenException('Cet utilisateur appartient à un autre compte');
+    }
+    if (target.role === UserRole.SUPER_ADMIN || dto?.role === UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Seul un super administrateur peut gérer ce rôle');
+    }
+    if (dto) delete dto.account;
+    return target;
+  }
+
   @Post()
+  @Roles([UserRole.SUPER_ADMIN, UserRole.ACCOUNT_ADMIN])
   async create(@Request() req, @Body() createUserDto: CreateUserDto) {
+    if (req.user.role !== UserRole.SUPER_ADMIN && createUserDto.role === UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Seul un super administrateur peut créer ce rôle');
+    }
     try {
       const user = await this.userService.findOne(req.user.sub);
       createUserDto.account = user.account;
@@ -61,7 +88,8 @@ export class UserController {
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string) {
+  async findOne(@Request() req, @Param('id') id: string) {
+    if (Number(req.user.sub) !== +id) await this.assertCanManage(req, +id);
     try {
       return this.toResponse(await this.userService.findOne(+id));
     } catch (error) {
@@ -72,7 +100,9 @@ export class UserController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
+  @Roles([UserRole.SUPER_ADMIN, UserRole.ACCOUNT_ADMIN])
+  async update(@Request() req, @Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
+    await this.assertCanManage(req, +id, updateUserDto);
     try {
       return this.userService.update(+id, updateUserDto);
     } catch (error) {
@@ -83,7 +113,9 @@ export class UserController {
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
+  @Roles([UserRole.SUPER_ADMIN, UserRole.ACCOUNT_ADMIN])
+  async remove(@Request() req, @Param('id') id: string) {
+    await this.assertCanManage(req, +id);
     try {
       return this.userService.remove(+id);
     } catch (error) {

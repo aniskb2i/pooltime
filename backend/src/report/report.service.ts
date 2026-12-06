@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { CreateReportDto } from './dto/create-report.dto';
 import { SystemStatus } from 'src/types';
 import { UpdateReportDto } from './dto/update-report.dto';
@@ -15,18 +15,38 @@ export class ReportService {
     private readonly gameSessionService: GameSessionService
   ) { }
 
+  /**
+   * Toutes les valeurs passent en paramètres liés (`?`), jamais dans le texte de la requête :
+   * `date`, `start_date` et `end_date` viennent de l'URL et étaient auparavant recopiées telles
+   * quelles dans le SQL (injection). Les deux contrôles ci-dessous refusent en plus une valeur
+   * mal formée avant d'interroger la base.
+   */
+  private accountIdOf(accountId: unknown): number {
+    const id = Number(accountId);
+    if (!Number.isInteger(id) || id <= 0) throw new BadRequestException('Compte invalide');
+    return id;
+  }
+
+  private dateOf(value: unknown, label: string): string {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !moment(value, 'YYYY-MM-DD', true).isValid()) {
+      throw new BadRequestException(`${label} invalide : format attendu AAAA-MM-JJ`);
+    }
+    return value;
+  }
+
   async getCounters(accountId?: number): Promise<any> {
+    const id = accountId ? this.accountIdOf(accountId) : null;
     const query = `
     SELECT
         (SELECT COUNT(*) FROM lockers l
             JOIN controllers c ON c.id = l.controller_id
             JOIN systems s ON s.id = c.system_id
-            WHERE s.status <> '${SystemStatus.RETIRED}'${accountId ? ' AND s.account_id=' + accountId : ''}) as lockersCount,
-        (SELECT COALESCE(COUNT(*),0) FROM game_sessions gs ${accountId ? 'JOIN lockers l ON l.id=gs.locker_id JOIN controllers c ON c.id=l.controller_id JOIN systems s ON c.system_id = s.id WHERE s.account_id=' + accountId + ' AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR))) as todaySessionsCount,
-        (SELECT COALESCE(COUNT(*),0) FROM game_sessions gs ${accountId ? 'JOIN lockers l ON l.id=gs.locker_id JOIN controllers c ON c.id=l.controller_id JOIN systems s ON c.system_id = s.id WHERE s.account_id=' + accountId + ' AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR)) AND (gs.status='playing' OR gs.status='processing')) as currentSessionsCount,
-        (SELECT COALESCE(ROUND(SUM(p.amount_net),2),0) FROM payments p LEFT JOIN game_sessions gs ON p.game_session_id=gs.id ${accountId ? 'LEFT JOIN lockers l ON l.id=gs.locker_id LEFT JOIN controllers c ON c.id=l.controller_id LEFT JOIN systems s ON c.system_id = s.id WHERE s.account_id=' + accountId + ' AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR)) AND p.cashable='1') as todayIncome;
+            WHERE s.status <> '${SystemStatus.RETIRED}'${id ? ' AND s.account_id=?' : ''}) as lockersCount,
+        (SELECT COALESCE(COUNT(*),0) FROM game_sessions gs ${id ? 'JOIN lockers l ON l.id=gs.locker_id JOIN controllers c ON c.id=l.controller_id JOIN systems s ON c.system_id = s.id WHERE s.account_id=? AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR))) as todaySessionsCount,
+        (SELECT COALESCE(COUNT(*),0) FROM game_sessions gs ${id ? 'JOIN lockers l ON l.id=gs.locker_id JOIN controllers c ON c.id=l.controller_id JOIN systems s ON c.system_id = s.id WHERE s.account_id=? AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR)) AND (gs.status='playing' OR gs.status='processing')) as currentSessionsCount,
+        (SELECT COALESCE(ROUND(SUM(p.amount_net),2),0) FROM payments p LEFT JOIN game_sessions gs ON p.game_session_id=gs.id ${id ? 'LEFT JOIN lockers l ON l.id=gs.locker_id LEFT JOIN controllers c ON c.id=l.controller_id LEFT JOIN systems s ON c.system_id = s.id WHERE s.account_id=? AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR)) AND p.cashable='1') as todayIncome;
     `;
-    const rows = await this.entityManager.query(query);
+    const rows = await this.entityManager.query(query, id ? [id, id, id, id] : []);
     return [
       { label: 'Casiers', value: rows[0].lockersCount, icon: 'table-cells-large' },
       { label: 'Parties du jour', value: rows[0].todaySessionsCount, icon: 'calendar' },
@@ -41,9 +61,9 @@ export class ReportService {
       JOIN lockers l ON gs.locker_id=l.id
       JOIN controllers c ON l.controller_id=c.id
       JOIN systems s ON c.system_id = s.id
-      WHERE s.account_id=${accountId};
+      WHERE s.account_id=?;
     `;
-    const rows = await this.entityManager.query(query);
+    const rows = await this.entityManager.query(query, [this.accountIdOf(accountId)]);
     return rows.map((row: any) => moment(row.date).format('yy-MM-DD'));
   }
 
@@ -60,7 +80,7 @@ export class ReportService {
       LEFT JOIN lockers l ON gs.locker_id = l.id
       LEFT JOIN controllers c ON c.id = l.controller_id
       LEFT JOIN systems s ON s.id = c.system_id 
-      WHERE s.account_id = ${accountId} AND p.cashable='1' AND DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR)) = '${date}'
+      WHERE s.account_id = ? AND p.cashable='1' AND DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR)) = ?
       GROUP BY 
           payment_method_id;
     `;
@@ -77,7 +97,7 @@ export class ReportService {
       JOIN controllers c ON c.id = l.controller_id
       JOIN systems s ON s.id = c.system_id         
       WHERE 
-        s.account_id = ${accountId} AND p.cashable='0' AND DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR)) = '${date}'
+        s.account_id = ? AND p.cashable='0' AND DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR)) = ?
       GROUP BY 
           payment_method_id;
     `;
@@ -90,11 +110,12 @@ export class ReportService {
       JOIN controllers c ON c.id = l.controller_id 
       JOIN systems s ON s.id = c.system_id         
       WHERE 
-        s.account_id = ${accountId} AND p.cashable='1' AND DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR)) = '${date}'; 
+        s.account_id = ? AND p.cashable='1' AND DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR)) = ?; 
     `;
-    const paymentsMethodsStats = await this.entityManager.query(PAYMENT_METHODS_QUERY);
-    const total = await this.entityManager.query(TOTAL_QUERY);
-    const uncashableCount = await this.entityManager.query(UNCASHABLE_QUERY);
+    const params = [this.accountIdOf(accountId), this.dateOf(date, 'Date')];
+    const paymentsMethodsStats = await this.entityManager.query(PAYMENT_METHODS_QUERY, params);
+    const total = await this.entityManager.query(TOTAL_QUERY, params);
+    const uncashableCount = await this.entityManager.query(UNCASHABLE_QUERY, params);
 
     const zcaisse = {
       date: date,
@@ -125,7 +146,7 @@ export class ReportService {
     LEFT JOIN
       systems s ON s.id = c.system_id
     WHERE 
-      s.account_id = ${accountId} AND DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR)) BETWEEN '${startDate}' AND '${endDate}'
+      s.account_id = ? AND DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR)) BETWEEN ? AND ?
     GROUP BY 
         date
     ORDER BY
@@ -149,13 +170,17 @@ export class ReportService {
     LEFT JOIN
       systems s ON s.id = c.system_id
     WHERE 
-      s.account_id = ${accountId} AND DATE(p.created_at) BETWEEN '${startDate}' AND '${endDate}'
+      s.account_id = ? AND DATE(p.created_at) BETWEEN ? AND ?
     GROUP BY 
         date
     ORDER BY
       date ASC;
     `;
-    const result = await this.entityManager.query(QUERY);
+    const result = await this.entityManager.query(QUERY, [
+      this.accountIdOf(accountId),
+      this.dateOf(startDate, 'Date de début'),
+      this.dateOf(endDate, 'Date de fin'),
+    ]);
     const periodIncome = sumByKey(result, 'totalNet');
     return {
       periodIncome,
@@ -176,7 +201,7 @@ export class ReportService {
       LEFT JOIN lockers l ON l.id = gs.locker_id
       LEFT JOIN controllers c ON c.id = l.controller_id
       LEFT JOIN systems s ON s.id = c.system_id
-      WHERE s.account_id = ${accountId} AND YEAR(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR)) = '${year}'
+      WHERE s.account_id = ? AND YEAR(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR)) = ?
       GROUP BY yearMonth
       ORDER BY yearMonth ASC;
     `;*/
@@ -192,11 +217,12 @@ export class ReportService {
       LEFT JOIN lockers l ON l.id = gs.locker_id
       LEFT JOIN controllers c ON c.id = l.controller_id
       LEFT JOIN systems s ON s.id = c.system_id
-      WHERE s.account_id = ${accountId} AND YEAR(p.created_at) = '${year}'
+      WHERE s.account_id = ? AND YEAR(p.created_at) = ?
       GROUP BY yearMonth
       ORDER BY yearMonth ASC;
     `;
-    const result = await this.entityManager.query(QUERY);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new BadRequestException('Année invalide');
+    const result = await this.entityManager.query(QUERY, [this.accountIdOf(accountId), year]);
     const data = fillMissingMonths(year, result);
     const yearlyIncome = sumByKey(data, 'totalNet');
     return { yearTotal: yearlyIncome.toFixed(2), months: data };

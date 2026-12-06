@@ -12,6 +12,41 @@ supprimer tant que la vérification n'a pas été faite.
 
 ## 2026-12-06
 
+### Backend — conformité caisse (phase 0) : rôles manquants et injection SQL des rapports
+
+**Corrigé** — injection SQL (`backend/src/report/report.service.ts`)
+
+- `date`, `start_date` et `end_date`, lus dans l'URL, étaient recopiés tels quels dans le texte des
+  requêtes de `zcaisseByDate` et `incomeByDate`. Toutes les valeurs passent désormais en paramètres
+  liés (`?`), y compris le compte et l'année.
+- Une date qui n'est pas au format `AAAA-MM-JJ`, ou qui n'existe pas (31 février), est refusée avant
+  d'interroger la base. Année hors 2000–2100 refusée.
+
+**Corrigé** — routes sans rôle (treize routes n'exigeaient qu'une connexion)
+
+- `accounts` : `POST`, `PATCH`, `DELETE` réservées au super administrateur. `GET` et `GET :id` :
+  le super administrateur voit tout, les administrateurs de compte et de meuble seulement leur compte.
+- `users` : `POST`, `PATCH :id`, `DELETE :id` réservées au super administrateur et à l'administrateur
+  de compte. Ce dernier n'agit que sur les utilisateurs de son compte, ne peut ni créer ni modifier
+  un super administrateur, ni déplacer un utilisateur vers un autre compte. `GET :id` : sa propre
+  fiche, ou les mêmes règles.
+- `log` : lecture et création réservées au super administrateur ; `PATCH` et `DELETE` retirées.
+- Avant : un superviseur pouvait supprimer le compte d'un client ou se donner le rôle de super
+  administrateur.
+
+**Vérifié** (base locale, compte de 627 paiements sur 54 jours)
+
+- Les six rapports donnent des résultats identiques avant et après.
+- La date `2026-01-01' OR '1'='1` renvoyait 1 129 sessions avec l'ancien code ; elle est refusée.
+
+**Non vérifié**
+
+- Serveur non démarré : les rôles n'ont pas été essayés avec de vrais comptes (superviseur,
+  administrateur de compte). À faire avant la mise en production.
+- Non corrigé, à traiter : `jwt-auth.guard.ts` accepte une clé d'API de secours écrite dans le code
+  quand `APP_API_KEY` n'est pas définie ; le webhook Stripe accepte toute requête (signature
+  reportée, faute d'accès aux comptes Stripe des clients).
+
 ### Backend — conformité caisse (phase 0) : routes de modification et de suppression retirées
 
 Un encaissement enregistré ne doit pouvoir être ni modifié ni supprimé par l'API.
