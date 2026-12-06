@@ -7,9 +7,7 @@ import { join } from 'path';
 import { interpolate } from 'src/utils';
 import { Roles } from 'src/auth/roles.decorator';
 import { GameSessionService } from 'src/game-session/game-session.service';
-import { UpdateGameSessionDto } from 'src/game-session/dto/update-game-session.dto';
 import { PaymentService } from 'src/payment/payment.service';
-import { UpdatePaymentDto } from 'src/payment/dto/update-payment.dto';
 import { SystemService } from 'src/system/system.service';
 
 @Controller('stripe')
@@ -22,57 +20,8 @@ export class StripeController {
     private readonly paymentService: PaymentService
   ) { }
 
-  @Get('transactions')
-  async getTransactionsByDate(@Request() req) {
-    const gameSessions = await this.sessionService.findByAccount(req.user.accountId);
-    if (gameSessions && gameSessions.length > 0) {
-      const stripe = await this.stripeService.getStripeInstance(req.user.accountId);
-      let response = [];
-      for (const gameSession of gameSessions) {
-        if (gameSession.stripePaymentIntentId) {
-          const pi = await stripe.paymentIntents.retrieve(gameSession.stripePaymentIntentId);
-          if (pi && pi.status === "succeeded") {
-            const charge: Stripe.Charge = await stripe.charges.retrieve(pi.latest_charge.toString());
-            const chargeBalanceTransaction = await stripe.balanceTransactions.retrieve(charge.balance_transaction.toString());
-            let paymentUpdate: UpdatePaymentDto = {
-              chargeAmount: chargeBalanceTransaction.amount / 100,
-              chargeFee: chargeBalanceTransaction.fee / 100,
-              chargeNet: chargeBalanceTransaction.net / 100,
-              amount: charge.amount_captured / 100,
-              refundAmount: (chargeBalanceTransaction.amount - charge.amount_captured) / 100
-            } as UpdateGameSessionDto;
-            const refunds = await stripe.refunds.list({
-              payment_intent: pi.id,
-              expand: ['data.balance_transaction']
-            });
-            if (refunds.data.length > 0) {
-              const refundBalanceTransaction = refunds.data[0].balance_transaction as Stripe.BalanceTransaction;
-              paymentUpdate.refundFee = Math.abs(refundBalanceTransaction.fee) / 100;
-              paymentUpdate.refundNet = Math.abs(refundBalanceTransaction.net) / 100;
-              paymentUpdate.amountNet = (charge.amount_captured - chargeBalanceTransaction.fee - refundBalanceTransaction.fee) / 100;
-            } else {
-              paymentUpdate.refundFee = 0;
-              paymentUpdate.refundNet = 0;
-              paymentUpdate.amountNet = (charge.amount_captured - chargeBalanceTransaction.fee) / 100;
-            }
-            await this.sessionService.update(gameSession.id, { amount: paymentUpdate.amount });
-            const payments = await this.paymentService.findByGameSession(gameSession.id);
-            if (payments && payments.length === 1) {
-              this.paymentService.update(payments[0].id, paymentUpdate);
-            } else if (payments.length > 1) {
-              console.log(`More than one payment for game session n° ${gameSession.id}`);
-            }
-            response.push(paymentUpdate);
-          } else {
-            console.log(`Payment intent with id ${pi.id} has status: ${pi.status}, Game session n° ${gameSession.id}`);
-          }
-        } else {
-          console.log(`Payment intent for game session n° ${gameSession.id} not found`);
-        }
-      }
-      return response;
-    }
-  }
+  // Conformité caisse (phase 0) : GET /stripe/transactions a été retirée. Elle réécrivait le montant
+  // des sessions et des paiements déjà enregistrés, sans contrôle de rôle. Aucun écran ne l'appelait.
 
   @Get('events')
   @Roles(['ACCOUNT_ADMIN'])

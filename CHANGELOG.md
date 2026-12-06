@@ -12,6 +12,24 @@ supprimer tant que la vérification n'a pas été faite.
 
 ## 2026-12-06
 
+### Backend — conformité caisse (phase 0) : routes de modification et de suppression retirées
+
+Un encaissement enregistré ne doit pouvoir être ni modifié ni supprimé par l'API.
+
+**Modifié**
+
+- `PATCH /game-sessions/:id` et `DELETE /game-sessions/:id` retirées
+  (`backend/src/game-session/game-session.controller.ts`) : elles permettaient de modifier tous les
+  champs d'une session encaissée, ou de la supprimer.
+- `GET /stripe/transactions` retirée (`backend/src/stripe/stripe.controller.ts`) : elle réécrivait le
+  montant des sessions et des paiements déjà enregistrés, sans contrôle de rôle.
+- Aucun écran n'appelait ces routes. La page web « Transactions stripe » utilise
+  `/stripe/payment-intents` et n'est pas concernée.
+
+**Non vérifié**
+
+- Tests et démarrage du serveur non lancés : compilation TypeScript seule (`tsconfig.build.json`).
+
 ### Web — `/history` n'échoue plus en silence
 
 Signalement : table vide sur `/history` alors que la base contient des sessions, sans aucune erreur

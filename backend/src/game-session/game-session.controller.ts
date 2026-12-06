@@ -1,6 +1,5 @@
-import { Controller, Get, Body, Patch, Param, Delete, Req, Query } from '@nestjs/common';
+import { Controller, Get, Param, Req, Query } from '@nestjs/common';
 import { GameSessionService } from './game-session.service';
-import { UpdateGameSessionDto } from './dto/update-game-session.dto';
 import { UserService } from 'src/user/user.service';
 import { Roles } from 'src/auth/roles.decorator';
 
@@ -64,27 +63,6 @@ export class GameSessionController {
     }
   }
 
-  @Patch(':id')
-  @Roles(['SUPER_ADMIN', 'ACCOUNT_ADMIN'])
-  async update(@Param('id') id: string, @Body() updateGameSessionDto: UpdateGameSessionDto) {
-    try {
-      return await this.gameSessionService.update(+id, updateGameSessionDto);
-    } catch (error) {
-      const message = `Echec de mise à jour de la session de jeux avec l'id ${id}: ${error.message}`;
-      console.log(message);
-      return { success: false, message: message };
-    }
-  }
-
-  @Delete(':id')
-  @Roles(['SUPER_ADMIN', 'ACCOUNT_ADMIN'])
-  async remove(@Param('id') id: string) {
-    try {
-      return await this.gameSessionService.remove(+id);
-    } catch (error) {
-      const message = `Echec de suppression de la session de jeux avec l'id ${id}: ${error.message}`;
-      console.log(message);
-      return { success: false, message: message };
-    }
-  }
+  // Conformité caisse (phase 0) : PATCH et DELETE /game-sessions/:id ont été retirées.
+  // Une session encaissée ne se modifie pas et ne se supprime pas par l'API. Aucun écran ne les appelait.
 }
