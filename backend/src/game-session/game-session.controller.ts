@@ -13,13 +13,26 @@ export class GameSessionController {
 
   @Get()
   @Roles(['SUPER_ADMIN', 'ACCOUNT_ADMIN'])
-  async findAll(@Req() request) {
+  async findAll(
+    @Req() request,
+    @Query('page') page?: string,
+    @Query('rows') rows?: string,
+    @Query('payment_intent') paymentIntent?: string
+  ) {
     try {
+      //Réponse paginée {data, total}: l'historique complet d'un compte pèse plusieurs Mo
+      const pageIndex = Math.max(0, Math.floor(Number(page)) || 0);
+      const pageSize = Math.min(100, Math.max(1, Math.floor(Number(rows)) || 10));
+      const filter = paymentIntent?.trim() || undefined;
       const authuser = await this.userService.findOne(request.user.sub);
       if (authuser.role === 'SUPER_ADMIN') {
-        return await this.gameSessionService.findAll();
+        return await this.gameSessionService.findPage(null, pageIndex, pageSize, filter);
       }
-      return await this.gameSessionService.findByAccount(request.user.accountId);
+      const accountId = Number(request.user.accountId);
+      if (!Number.isInteger(accountId) || accountId <= 0) {
+        throw new Error('compte absent du jeton');
+      }
+      return await this.gameSessionService.findPage(accountId, pageIndex, pageSize, filter);
     } catch (error) {
       const message = `Echec de recupération de la liste des sessions de jeux: ${error.message}`;
       console.log(message);

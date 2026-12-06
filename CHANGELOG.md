@@ -10,6 +10,77 @@ supprimer tant que la vérification n'a pas été faite.
 
 ---
 
+## 2026-12-06
+
+### Web — `/history` n'échoue plus en silence
+
+Signalement : table vide sur `/history` alors que la base contient des sessions, sans aucune erreur
+côté navigateur, backend ou frontend. La cause n'est **pas établie** (voir *Non vérifié*) ; cette
+modification rend la panne visible, elle ne la résout pas.
+
+**Corrigé** (`web/src/app/(main)/history/page.tsx`)
+
+- L'erreur renvoyée par `fetchData` était ignorée : un délai dépassé ou une erreur réseau donnait
+  une table vide. Elle s'affiche désormais dans un bandeau au-dessus de la table.
+- Une réponse `{success:false, message}` en HTTP 200 (`game-session.controller.ts:26`) était passée
+  telle quelle à la `DataTable`. Son message est affiché, et la table ne reçoit plus qu'un tableau.
+- Le statut `processing` était absent de `statusMap` : le rendu de la page plantait dès qu'une
+  session passait par cet état. Statut ajouté, et un statut inconnu s'affiche tel quel au lieu de
+  faire planter la page.
+
+**Ajouté**
+
+- `emptyMessage` sur la table : « Aucune partie pour ce compte », ou « Historique indisponible »
+  quand le chargement a échoué.
+
+**Non vérifié**
+
+- Aucun essai dans un navigateur : seuls `tsc --noEmit` et `next lint` ont été passés.
+- Cause de la table vide en production pour le compte 3. Sur la base locale (dernière session le
+  2025-03-02), `findByAccount(3)` renvoie 502 sessions en 89 ms : le code de la requête n'est pas en
+  cause sur ces données. Deux hypothèses restent ouvertes — délai axios de 10 s dépassé faute de
+  pagination, ou requête renvoyant réellement `[]` sur les données du serveur. Le bandeau d'erreur
+  permettra de les départager une fois déployé.
+- **Après déploiement (2026-12-06) : la table s'affiche de nouveau** pour le compte 3. Aucune des
+  corrections ci-dessus ne peut expliquer à elle seule le retour des données : elles n'agissent que
+  sur l'affichage des erreurs et du statut. L'explication la plus probable est le `npm run build`
+  et le redémarrage pm2 eux-mêmes (build précédent périmé ou incohérent), sans preuve. Cause
+  d'origine toujours inconnue ; si la table se vide de nouveau, le bandeau dira pourquoi.
+
+### Backend + Web — pagination de l'historique côté serveur
+
+`/history` était lent : `GET /api/game-sessions` renvoyait tout l'historique du compte, avec casier,
+carte et paiements, pour une table qui affiche 10 lignes, et la page le redemandait toutes les 5 s.
+Les index ne sont pas en cause (toutes les jointures en utilisent un, SQL en 10 ms).
+
+**Modifié — contrat de `GET /api/game-sessions`**
+
+- Paramètres `page` (à partir de 0, défaut 0), `rows` (défaut 10, plafonné à 100) et
+  `payment_intent` (recherche partielle sur l'identifiant de paiement Stripe).
+- La réponse n'est plus un tableau mais `{ data: [...], total }`. **Rupture de contrat** : le
+  backend et le front doivent être déployés ensemble. `/history` est le seul consommateur.
+- `GameSessionService.findPage()` ajouté, trié par `created_at` puis `id` décroissants pour un
+  ordre stable entre les pages. Un `ACCOUNT_ADMIN` dont le jeton ne porte pas de compte reçoit
+  une erreur au lieu de l'historique de tous les comptes.
+- `web/src/app/(main)/history/page.tsx` : table en mode `lazy`, choix de 10 / 25 / 50 lignes, filtre
+  « Paiement Stripe » envoyé au serveur. Les paramètres sont dans l'URL parce que `useApi` prend
+  l'URL comme clé de cache SWR. Le `console.log` de la liste des sessions est retiré.
+
+**Vérifié** sur la base locale (compte 3, 502 sessions), service appelé directement : une page de
+10 lignes en 15 ms et 12 Ko, contre 596 Ko auparavant ; parcours de toutes les pages sans perte ni
+doublon, dans le bon ordre ; cloisonnement par compte, y compris avec le filtre.
+
+**Non vérifié**
+
+- Aucun essai de bout en bout : ni la route HTTP, ni la page dans un navigateur. Le backend n'a pas
+  été démarré sur ce poste (il se connecte au broker MQTT). `tsc --noEmit` et `next lint` passent
+  côté web ; côté backend, `tsc` ne signale que deux erreurs antérieures dans des fichiers de test
+  (`app.controller.spec.ts`, `test/app.e2e-spec.ts`).
+- Comportement du filtre de colonne PrimeReact en mode `lazy`.
+- Gain réel sur le serveur, dont le volume n'a pas été mesuré.
+
+---
+
 ## 2026-08-15
 
 ### Documentation — `TODO.md` et `AMELIORATIONS.md` déplacés dans `docs/`

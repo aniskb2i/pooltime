@@ -3,7 +3,7 @@ import { CreateGameSessionDto } from './dto/create-game-session.dto';
 import { UpdateGameSessionDto } from './dto/update-game-session.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { GameSession } from './entities/game-session.entity';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, FindOptionsWhere, Like, Repository } from 'typeorm';
 import { SessionStatus, SystemStatus } from 'src/types';
 import moment from 'moment';
 
@@ -25,6 +25,30 @@ export class GameSessionService {
 
   async findByAccount(accountId: number) {
     return await this.sessionRepository.find({ where: { locker: { controller: { system: { account: { id: accountId } } } } }, relations: ['locker', 'card', 'payments', 'payments.paymentMethod'], order: { createdAt: 'DESC' } });
+  }
+
+  /**
+   * Une page de l'historique, la plus récente en premier.
+   * accountId à null = tous les comptes (super administrateur). Le filtre est posé explicitement:
+   * TypeORM ignore une condition dont la valeur est undefined, ce qui renverrait tous les comptes.
+   */
+  async findPage(accountId: number | null, page: number, rows: number, paymentIntent?: string) {
+    const where: FindOptionsWhere<GameSession> = {};
+    if (accountId !== null) {
+      where.locker = { controller: { system: { account: { id: accountId } } } };
+    }
+    if (paymentIntent) {
+      where.stripePaymentIntentId = Like(`%${paymentIntent}%`);
+    }
+    const [data, total] = await this.sessionRepository.findAndCount({
+      where,
+      relations: ['locker', 'card', 'payments', 'payments.paymentMethod'],
+      //id en second critère: l'ordre reste stable d'une page à l'autre si deux sessions ont le même horodatage
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip: page * rows,
+      take: rows
+    });
+    return { data, total };
   }
 
   async findCurrentSessionsBySystem(systemId: number) {

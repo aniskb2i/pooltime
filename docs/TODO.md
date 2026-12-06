@@ -234,6 +234,33 @@ personne ayant accès au dépôt disposant des secrets en clair.
       la dépendance.
 - [ ] **[BACK]** Fautes de frappe dans l'API publique, à renommer si l'occasion se présente :
       `hanldePaymentIntentFailedError`, `istAvailableLocker`, `retriveFingerprint`.
+- [x] *(2026-12-06, voir `CHANGELOG.md`)* **[WEB]** `/history` échoue en silence (`web/src/app/(main)/history/page.tsx:13`) : `error`
+      renvoyé par `fetchData` est ignoré, et une réponse `{success:false, message}` (HTTP 200,
+      `game-session.controller.ts:26`) est passée telle quelle à la `DataTable`. Dans les deux cas
+      la table s'affiche vide, sans message. Aucun `emptyMessage` non plus pour distinguer
+      « aucune partie pour ce compte » d'une panne. Constaté le 2026-12-06 en diagnostiquant une
+      table vide qui venait en fait d'un compte sans session.
+- [x] *(2026-12-06, voir `CHANGELOG.md`)* **[WEB]** `statusBody` (`history/page.tsx:49`) ne connait pas le statut `processing` :
+      `statusMap[...]` vaut `undefined` et le rendu de la page plante dès qu'une session est dans
+      cet état.
+- [x] *(2026-12-06, voir `CHANGELOG.md`)* **[BACK][WEB]** `/game-sessions` renvoie toutes les sessions du compte avec leurs paiements,
+      sans pagination (`game-session.service.ts:22-28`), et `/history` le redemande toutes les 5 s
+      avec un délai axios de 10 s (`web/src/useApi.ts:7`). Suspecté d'être la cause d'une table
+      vide en production (compte 3, 2026-12-06) — **non confirmé** : mesurer le temps de réponse
+      sur le serveur avant de paginer côté serveur.
+      Mesuré le 2026-12-06 sur la base locale (compte 3, 502 sessions) : SQL 10 ms, toutes les
+      jointures passent par un index (`EXPLAIN`), ORM complet 74 ms, réponse de 596 Ko soit
+      ~1,2 Ko par session. Les index ne sont donc pas en cause : le coût est le volume renvoyé,
+      qui croît avec l'historique. Seul écart au plan : tri `created_at DESC` en filesort.
+- [ ] **[BACK]** `GameSessionService.findAll()` n'a plus d'appelant depuis la pagination de
+      `/game-sessions` (`game-session.service.ts:22`). À supprimer.
+- [ ] **[BACK]** `findByAccount()` reste non paginé et sert encore `stripe.controller.ts:27` :
+      même croissance avec l'historique, à examiner.
+- [ ] **[WEB]** `useApi` relit la session NextAuth avant chaque requête (`web/src/useApi.ts:12`),
+      soit un aller-retour de plus par appel, multiplié par les pages qui interrogent toutes les
+      500 ms ou 1 s.
+- [ ] **[WEB]** La session NextAuth complète, jeton d'accès compris, est écrite dans les logs du
+      serveur web (lignes `session { user: { ... accessToken } }` vues dans pm2). À retirer.
 
 ---
 

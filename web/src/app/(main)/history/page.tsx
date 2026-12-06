@@ -5,16 +5,36 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import moment from 'moment';
 import { Button } from 'primereact/button';
 import { Column } from 'primereact/column';
-import { DataTable } from 'primereact/datatable';
-import React, { useEffect } from 'react'
+import { DataTable, DataTableFilterMeta } from 'primereact/datatable';
+import { Message } from 'primereact/message';
+import React, { useState } from 'react'
 
 export default function History() {
     const { fetchData } = useApi();
-    const { data, isLoading } = fetchData('/game-sessions', {}, { refreshInterval: 5000 });
+    const [first, setFirst] = useState(0);
+    const [rows, setRows] = useState(10);
+    const [filters, setFilters] = useState<DataTableFilterMeta>({
+        stripePaymentIntentId: { value: null, matchMode: 'contains' }
+    });
 
-    useEffect(() => {
-        if (data) console.log("Game sessions", data);
-    }, [data])
+    //Pagination côté serveur. Les paramètres sont dans l'URL et non dans la config axios:
+    //useApi utilise l'URL comme clé de cache SWR, deux pages ne doivent pas partager la même.
+    //PrimeReact range le filtre sous deux formes selon le mode d'affichage: {value} ou {constraints: [{value}]}
+    const filterMeta = filters.stripePaymentIntentId as { value?: string | null, constraints?: { value?: string | null }[] };
+    const paymentIntentFilter = filterMeta?.value ?? filterMeta?.constraints?.[0]?.value ?? null;
+    const query = new URLSearchParams({ page: String(Math.floor(first / rows)), rows: String(rows) });
+    if (paymentIntentFilter) query.set('payment_intent', paymentIntentFilter);
+    const { data, error, isLoading } = fetchData(`/game-sessions?${query}`, {}, { refreshInterval: 5000, keepPreviousData: true });
+
+    //Le backend répond {success:false, message} en HTTP 200 quand la requête échoue: ce n'est pas une page
+    const isPage = !!data && Array.isArray(data.data);
+    const sessions = isPage ? data.data : [];
+    const total = isPage ? Number(data.total) || 0 : 0;
+    const errorMessage: string | null = error
+        ? `Echec de chargement de l'historique: ${error.message || 'erreur inconnue'}`
+        : data && !isPage
+            ? (data.message || "Echec de chargement de l'historique: réponse inattendue du serveur")
+            : null;
 
     const durationBody = (data: any) => {
         const totalMinutes = moment(data.endDatetime).diff(moment(data.startDatetime), 'minutes');
@@ -48,6 +68,7 @@ export default function History() {
     const statusBody = (data: any) => {
         const statusMap = {
             "playing": { label: "Partie en cours", icon: "circle-play", color: "gray" },
+            "processing": { label: "Paiement en cours", icon: "circle-notch", color: "blue" },
             "pending": { label: "A vérifier", icon: "circle-exclamation", color: "orange" },
             "completed": { label: "Partie terminée", icon: "check-circle", color: "green" },
             "canceled": { label: "Partie annulée", icon: "circle-minus", color: "red" }
@@ -55,12 +76,14 @@ export default function History() {
         type statusKey = keyof typeof statusMap;
         //return data.status === 'playing' ? 'Partie en cours' : data.status === 'pending' ? 'Traitement' : data.status === ''?'Clôturée':'';
         //return statusMap[data.status as StatusKey];
-        const icon: IconName = statusMap[data.status as statusKey].icon as IconName;
+        //Statut inconnu du front: on l'affiche tel quel plutôt que de faire planter le rendu de la page
+        const status = statusMap[data.status as statusKey] || { label: String(data.status), icon: "circle-question", color: "gray" };
+        const icon: IconName = status.icon as IconName;
         return (
             <Button
                 text
-                icon={() => <FontAwesomeIcon icon={['fas', icon]} color={statusMap[data.status as statusKey].color} style={{ fontSize: 22 }} />}
-                tooltip={statusMap[data.status as statusKey].label}
+                icon={() => <FontAwesomeIcon icon={['fas', icon]} color={status.color} style={{ fontSize: 22 }} />}
+                tooltip={status.label}
                 tooltipOptions={{ position: 'top' }}
             />
         )
@@ -70,7 +93,20 @@ export default function History() {
         <div className="grid">
             <div className="col-12">
                 <div className="card">
-                    <DataTable value={data} paginator rows={10} loading={isLoading}>
+                    {errorMessage && <Message severity="error" className="w-full mb-3" text={errorMessage} />}
+                    <DataTable
+                        value={sessions}
+                        lazy
+                        paginator
+                        first={first}
+                        rows={rows}
+                        totalRecords={total}
+                        rowsPerPageOptions={[10, 25, 50]}
+                        onPage={(e) => { setFirst(e.first); setRows(e.rows); }}
+                        filters={filters}
+                        onFilter={(e) => { setFilters(e.filters); setFirst(0); }}
+                        loading={isLoading}
+                        emptyMessage={errorMessage ? "Historique indisponible" : "Aucune partie pour ce compte"}>
                         <Column header="ID" field='id' />
                         <Column header="Casier" body={(row) => row.locker.code} />
                         <Column header="Date" body={(row) => <span>{moment(row.createdAt).format('DD/MM/YYYY')}</span>} />
@@ -80,7 +116,7 @@ export default function History() {
                         <Column header="Caution" body={(row) => row.reservedAmount ? `${row.reservedAmount} €` : ''} />
                         <Column header="Capturé" body={(row) => row.amount ? `${row.amount} €` : 'en cours'} />
                         <Column header="Remboursé" body={(row) => row.reservedAmount && row.amount ? `${row.reservedAmount - row.amount} €` : 'en cours'} />
-                        <Column header="Paiement Stripe" field='stripePaymentIntentId' filter />
+                        <Column header="Paiement Stripe" field='stripePaymentIntentId' filter showFilterMatchModes={false} showFilterOperator={false} showAddButton={false} />
                         <Column header="Mode de paiement" body={(row) => row.stripePaymentIntentId ? 'Terminal' : 'En caisse'} />
                         <Column header="Paiements (net)" body={paymentsBody} />
                         <Column header="Statut" body={statusBody} />
