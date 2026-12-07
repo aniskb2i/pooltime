@@ -5,7 +5,27 @@ import { UpdateReportDto } from './dto/update-report.dto';
 import { EntityManager } from 'typeorm';
 import moment from 'moment';
 import { GameSessionService } from 'src/game-session/game-session.service';
-import { fillMissingMonths, sumByKey } from 'src/utils';
+import { fillMissingMonths } from 'src/utils';
+
+/**
+ * Les trois montants d'un rapport, toujours ensemble (conformité caisse, 07/12/2026) :
+ *  - `totalBrut`  : ce que les clients ont PAYÉ — c'est le chiffre d'affaires, TTC ;
+ *  - `stripeFees` : la commission prélevée par Stripe (une charge de l'exploitant) ;
+ *  - `totalNet`   : ce qui reste après commission.
+ * Les frais sont calculés comme `payé − net` : l'égalité brut − frais = net tient ligne par ligne,
+ * y compris pour les paiements en caisse (frais nuls). Jusqu'ici les totaux additionnaient le net.
+ */
+const AMOUNTS_SQL = `
+      COALESCE(ROUND(SUM(p.amount), 2), 0) AS totalBrut,
+      COALESCE(ROUND(SUM(p.amount - p.amount_net), 2), 0) AS stripeFees,
+      COALESCE(ROUND(SUM(p.amount_net), 2), 0) AS totalNet`;
+
+/** Totaux d'une période à partir de ses lignes (jours ou mois). Exporté pour les tests. */
+export function periodTotals(rows: Array<{ totalBrut?: unknown; stripeFees?: unknown; totalNet?: unknown }>): { gross: number; fees: number; net: number } {
+  const sum = (key: 'totalBrut' | 'stripeFees' | 'totalNet'): number =>
+    Math.round(rows.reduce((s, r) => s + (Number(r[key]) || 0), 0) * 100) / 100;
+  return { gross: sum('totalBrut'), fees: sum('stripeFees'), net: sum('totalNet') };
+}
 
 @Injectable()
 export class ReportService {
@@ -44,14 +64,15 @@ export class ReportService {
             WHERE s.status <> '${SystemStatus.RETIRED}'${id ? ' AND s.account_id=?' : ''}) as lockersCount,
         (SELECT COALESCE(COUNT(*),0) FROM game_sessions gs ${id ? 'JOIN lockers l ON l.id=gs.locker_id JOIN controllers c ON c.id=l.controller_id JOIN systems s ON c.system_id = s.id WHERE s.account_id=? AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR))) as todaySessionsCount,
         (SELECT COALESCE(COUNT(*),0) FROM game_sessions gs ${id ? 'JOIN lockers l ON l.id=gs.locker_id JOIN controllers c ON c.id=l.controller_id JOIN systems s ON c.system_id = s.id WHERE s.account_id=? AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 6 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR)) AND (gs.status='playing' OR gs.status='processing')) as currentSessionsCount,
-        (SELECT COALESCE(ROUND(SUM(p.amount_net),2),0) FROM payments p LEFT JOIN game_sessions gs ON p.game_session_id=gs.id ${id ? 'LEFT JOIN lockers l ON l.id=gs.locker_id LEFT JOIN controllers c ON c.id=l.controller_id LEFT JOIN systems s ON c.system_id = s.id WHERE s.account_id=? AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR)) AND p.cashable='1') as todayIncome;
+        (SELECT COALESCE(ROUND(SUM(p.amount),2),0) FROM payments p LEFT JOIN game_sessions gs ON p.game_session_id=gs.id ${id ? 'LEFT JOIN lockers l ON l.id=gs.locker_id LEFT JOIN controllers c ON c.id=l.controller_id LEFT JOIN systems s ON c.system_id = s.id WHERE s.account_id=? AND ' : ' WHERE'} DATE(DATE_SUB(gs.start_datetime, INTERVAL 5 HOUR))=DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR)) AND p.cashable='1') as todayIncome;
     `;
     const rows = await this.entityManager.query(query, id ? [id, id, id, id] : []);
     return [
       { label: 'Casiers', value: rows[0].lockersCount, icon: 'table-cells-large' },
       { label: 'Parties du jour', value: rows[0].todaySessionsCount, icon: 'calendar' },
       { label: 'Parties en cours', value: rows[0].currentSessionsCount, icon: 'gamepad' },
-      { label: 'Revenues du jour', value: `${Number(rows[0].todayIncome).toFixed(2)} €`, icon: 'cash-register' }
+      // Montant PAYÉ PAR LES CLIENTS (chiffre d'affaires), plus le net de commission Stripe (07/12/2026).
+      { label: "Chiffre d'affaires du jour", value: `${Number(rows[0].todayIncome).toFixed(2)} €`, icon: 'cash-register' }
     ]
   }
 
@@ -73,7 +94,8 @@ export class ReportService {
           payment_method_id,
           pm.label,
           COALESCE(COUNT(gs.id),0) as sessionsCount,
-          COALESCE(ROUND(SUM(p.amount_net),2),0) AS total_amount
+          ${AMOUNTS_SQL},
+          COALESCE(ROUND(SUM(p.amount),2),0) AS total_amount
       FROM payments p
       LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
       LEFT JOIN game_sessions gs ON p.game_session_id = gs.id
@@ -103,7 +125,7 @@ export class ReportService {
     `;
 
     const TOTAL_QUERY = `
-      SELECT COALESCE(ROUND(SUM(p.amount_net),2),0) AS total_amount, COALESCE(COUNT(gs.id),0) as totalSessions
+      SELECT ${AMOUNTS_SQL}, COALESCE(COUNT(gs.id),0) as totalSessions
       FROM game_sessions gs
       JOIN payments p ON p.game_session_id = gs.id
       JOIN lockers l ON gs.locker_id = l.id
@@ -122,7 +144,12 @@ export class ReportService {
       cashable: paymentsMethodsStats,
       uncashable: uncashableCount,
       totalDaySessions: total[0].totalSessions,
-      totalDayIncome: total[0].total_amount
+      // Chiffre d'affaires = montant payé par les clients. `totalDayIncome` (lu par les anciens écrans)
+      // vaut désormais ce montant, et non plus le net de commission.
+      totalDayIncome: total[0].totalBrut,
+      totalDayGross: total[0].totalBrut,
+      totalDayFees: total[0].stripeFees,
+      totalDayNet: total[0].totalNet
     }
     return zcaisse;
   }
@@ -156,9 +183,7 @@ export class ReportService {
     SELECT 
       DATE(p.created_at) as date,
       COALESCE(COUNT(gs.id),0) as totalSessions,
-      COALESCE(ROUND(SUM(p.amount), 2), 0) as totalBrut,
-      COALESCE(ROUND(SUM(p.charge_fee-p.refund_fee), 2), 0) AS stripeFees,
-      COALESCE(ROUND(SUM(p.amount_net), 2), 0) as totalNet
+      ${AMOUNTS_SQL}
     FROM 
         payments p
     LEFT JOIN
@@ -181,9 +206,13 @@ export class ReportService {
       this.dateOf(startDate, 'Date de début'),
       this.dateOf(endDate, 'Date de fin'),
     ]);
-    const periodIncome = sumByKey(result, 'totalNet');
+    const totals = periodTotals(result);
     return {
-      periodIncome,
+      // `periodIncome` : chiffre d'affaires de la période (montant payé par les clients), et non plus le net.
+      periodIncome: totals.gross,
+      periodGross: totals.gross,
+      periodFees: totals.fees,
+      periodNet: totals.net,
       days: result
     };
   }
@@ -209,9 +238,7 @@ export class ReportService {
       SELECT 
         EXTRACT(YEAR_MONTH FROM p.created_at) as yearMonth,
               COALESCE(COUNT(gs.id)) AS totalSessions,
-              COALESCE(ROUND(SUM(p.amount), 2), 0) as totalBrut,
-              COALESCE(ROUND(SUM(p.charge_fee-p.refund_fee), 2), 0) AS stripeFees,
-              COALESCE(ROUND(SUM(p.amount_net), 2), 0) as totalNet
+              ${AMOUNTS_SQL}
       FROM payments p
       LEFT JOIN game_sessions gs ON p.game_session_id=gs.id
       LEFT JOIN lockers l ON l.id = gs.locker_id
@@ -224,8 +251,15 @@ export class ReportService {
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new BadRequestException('Année invalide');
     const result = await this.entityManager.query(QUERY, [this.accountIdOf(accountId), year]);
     const data = fillMissingMonths(year, result);
-    const yearlyIncome = sumByKey(data, 'totalNet');
-    return { yearTotal: yearlyIncome.toFixed(2), months: data };
+    const totals = periodTotals(data);
+    return {
+      // `yearTotal` : chiffre d'affaires de l'année (montant payé par les clients), et non plus le net.
+      yearTotal: totals.gross.toFixed(2),
+      yearGross: totals.gross.toFixed(2),
+      yearFees: totals.fees.toFixed(2),
+      yearNet: totals.net.toFixed(2),
+      months: data
+    };
   }
 
   create(createReportDto: CreateReportDto) {
