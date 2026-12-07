@@ -8,6 +8,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Nullable } from 'primereact/ts-helpers';
 import { ApiService } from '@/api';
 import moment from 'moment';
+import { eur, LABEL_FEES, LABEL_GROSS, LABEL_NET, PeriodTotals, RecapAmountRows, ReportAmountsNote } from '@/components/ReportAmounts';
 import { RadioButton } from 'primereact/radiobutton';
 import { ProgressSpinner } from 'primereact/progressspinner';
 import useApi from '@/useApi';
@@ -159,21 +160,21 @@ export default function Zcaisse() {
                                                                     <td width={300} className='text-left'>Nombre total des jeux</td>
                                                                     <td>{data.totalDaySessions}</td>
                                                                 </tr>
-                                                                <tr>
-                                                                    <td width={300} className='text-left'>Montant Total</td>
-                                                                    <td>{Number(data.totalDayIncome).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}</td>
-                                                                </tr>
+                                                                <RecapAmountRows gross={data.totalDayGross ?? data.totalDayIncome} fees={data.totalDayFees} net={data.totalDayNet ?? data.totalDayIncome} labelWidth={300} />
                                                             </tbody>
                                                         </table>
+                                                        <ReportAmountsNote />
                                                         <div className="grid">
                                                             <div className="col-12">
-                                                                <h4>Détails des revenues</h4>
+                                                                <h4>Détail par moyen de paiement</h4>
                                                             </div>
                                                             <div className="col-12">
                                                                 <DataTable value={data.cashable}>
-                                                                    <Column header="Méthode de paiement" field="label" style={{ width: '40%' }} />
-                                                                    <Column header="Nbre de parties" field="sessionsCount" style={{ width: '40%' }} />
-                                                                    <Column header="Total" body={(row) => `${Number(row.total_amount).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}`} style={{ width: '60%' }} />
+                                                                    <Column header="Méthode de paiement" field="label" style={{ width: '25%' }} />
+                                                                    <Column header="Nbre de parties" field="sessionsCount" style={{ width: '15%' }} />
+                                                                    <Column header={LABEL_GROSS} body={(row) => eur(row.totalBrut ?? row.total_amount)} />
+                                                                    <Column header={LABEL_FEES} body={(row) => eur(row.stripeFees)} />
+                                                                    <Column header={LABEL_NET} body={(row) => eur(row.totalNet ?? row.total_amount)} />
                                                                 </DataTable>
                                                             </div>
                                                         </div>
@@ -204,9 +205,9 @@ export default function Zcaisse() {
                                                                         <tr>
                                                                             <th>Date</th>
                                                                             <th>Nbre des jeux</th>
-                                                                            <th>Total brut</th>
+                                                                            <th>{LABEL_GROSS}</th>
                                                                             <th>Frais Stripe</th>
-                                                                            <th>Total net</th>
+                                                                            <th>{LABEL_NET}</th>
                                                                         </tr>
                                                                     </thead>
                                                                     <tbody>
@@ -223,14 +224,8 @@ export default function Zcaisse() {
                                                                         }
                                                                     </tbody>
                                                                 </table>
-                                                                <table className='report-table'>
-                                                                    <tbody>
-                                                                        <tr>
-                                                                            <th style={{ width: '80%', textAlign: 'end' }}>Total de la période</th>
-                                                                            <td className='text-center'>{Number(data.periodIncome).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}</td>
-                                                                        </tr>
-                                                                    </tbody>
-                                                                </table>
+                                                                <PeriodTotals title='Total de la période' gross={data.periodGross ?? data.periodIncome} fees={data.periodFees} net={data.periodNet ?? data.periodIncome} />
+                                                                <ReportAmountsNote />
                                                             </>
                                                         }
                                                     </div>

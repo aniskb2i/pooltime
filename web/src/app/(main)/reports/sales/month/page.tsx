@@ -1,4 +1,5 @@
 'use client';
+import { LABEL_FEES, LABEL_GROSS, LABEL_NET, PeriodTotals, ReportAmountsNote } from '@/components/ReportAmounts';
 import { Button } from 'primereact/button';
 import { Column } from 'primereact/column';
 import { DataTable } from 'primereact/datatable';
@@ -113,9 +114,9 @@ export default function Zcaisse() {
                                                 <thead>
                                                     <th>Mois</th>
                                                     <th>Nbre des jeux</th>
-                                                    <th>Total brut</th>
+                                                    <th>{LABEL_GROSS}</th>
                                                     <th>Frais Stripe</th>
-                                                    <th>Total net</th>
+                                                    <th>{LABEL_NET}</th>
                                                 </thead>
                                                 <tbody>
                                                     {data.months.map((month: any) => (
@@ -129,14 +130,8 @@ export default function Zcaisse() {
                                                     ))}
                                                 </tbody>
                                             </table>
-                                            <table className='report-table'>
-                                                <tbody>
-                                                    <tr>
-                                                        <th style={{ width: '80%', textAlign: 'end' }}>Total annuel</th>
-                                                        <td className='text-center'>{Number(data.yearTotal).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}</td>
-                                                    </tr>
-                                                </tbody>
-                                            </table>
+                                            <PeriodTotals title='Total annuel' gross={data.yearGross ?? data.yearTotal} fees={data.yearFees} net={data.yearNet ?? data.yearTotal} />
+                                            <ReportAmountsNote />
                                         </div>
                                         <Button outlined className='print-button' icon='pi pi-print' label='Imprimer' size='large' onClick={() => printDiv()} />
                                     </div>

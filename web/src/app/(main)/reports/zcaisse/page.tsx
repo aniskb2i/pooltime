@@ -6,6 +6,7 @@ import { Fieldset } from 'primereact/fieldset';
 import React, { useEffect, useState } from 'react'
 import { ApiService } from '@/api';
 import moment from 'moment';
+import { eur, LABEL_FEES, LABEL_GROSS, LABEL_NET, PeriodTotals, RecapAmountRows, ReportAmountsNote } from '@/components/ReportAmounts';
 import { ProgressSpinner } from 'primereact/progressspinner';
 
 export default function Zcaisse() {
@@ -80,21 +81,21 @@ export default function Zcaisse() {
                                                             <td style={{ width: '40%' }}>Nombre total des jeux</td>
                                                             <td>{data.totalDaySessions}</td>
                                                         </tr>
-                                                        <tr>
-                                                            <td style={{ width: '40%' }}>Montant Total</td>
-                                                            <td>{Number(data.totalDayIncome).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}</td>
-                                                        </tr>
+                                                        <RecapAmountRows gross={data.totalDayGross ?? data.totalDayIncome} fees={data.totalDayFees} net={data.totalDayNet ?? data.totalDayIncome} labelWidth='40%' />
                                                     </tbody>
                                                 </table>
+                                                <ReportAmountsNote />
                                                 <div className="grid">
                                                     <div className="col-12">
-                                                        <h4>Détails des revenues</h4>
+                                                        <h4>Détail par moyen de paiement</h4>
                                                     </div>
                                                     <div className="col-12">
                                                         <DataTable value={data.cashable}>
-                                                            <Column header="Méthode de paiement" field="label" style={{ width: '40%' }} />
-                                                            <Column header="Nbre de parties" field="sessionsCount" style={{ width: '40%' }} />
-                                                            <Column header="Total" body={(row) => `${Number(row.total_amount).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}`} style={{ width: '60%' }} />
+                                                            <Column header="Méthode de paiement" field="label" style={{ width: '25%' }} />
+                                                            <Column header="Nbre de parties" field="sessionsCount" style={{ width: '15%' }} />
+                                                            <Column header={LABEL_GROSS} body={(row) => eur(row.totalBrut ?? row.total_amount)} />
+                                                            <Column header={LABEL_FEES} body={(row) => eur(row.stripeFees)} />
+                                                            <Column header={LABEL_NET} body={(row) => eur(row.totalNet ?? row.total_amount)} />
                                                         </DataTable>
                                                     </div>
                                                 </div>

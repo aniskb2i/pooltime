@@ -56,7 +56,13 @@ export default function History() {
                                 <Button key={index} icon={`pi ${payment.paymentMethod.icon}`} className="text-lg text-blue-800" rounded text size='large' tooltip={payment.paymentMethod.label} />
                             </div>
                             <div className="col-8">
-                                <strong className="text-lg text-blue-800">{`${Number(payment.amountNet).toFixed(2)} €`}</strong>
+                                {/* Montant PAYÉ par le client d'abord ; frais Stripe et net en dessous quand il y en a. */}
+                                <strong className="text-lg text-blue-800">{`${Number(payment.amount ?? payment.amountNet).toFixed(2)} €`}</strong>
+                                {Math.abs(Number(payment.amount ?? 0) - Number(payment.amountNet ?? 0)) >= 0.005 && (
+                                    <div className="text-sm text-600" style={{ whiteSpace: 'nowrap' }}>
+                                        {`frais ${(Number(payment.amount) - Number(payment.amountNet)).toFixed(2)} € · net ${Number(payment.amountNet).toFixed(2)} €`}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     ))
@@ -118,7 +124,7 @@ export default function History() {
                         <Column header="Remboursé" body={(row) => row.reservedAmount && row.amount ? `${row.reservedAmount - row.amount} €` : 'en cours'} />
                         <Column header="Paiement Stripe" field='stripePaymentIntentId' filter showFilterMatchModes={false} showFilterOperator={false} showAddButton={false} />
                         <Column header="Mode de paiement" body={(row) => row.stripePaymentIntentId ? 'Terminal' : 'En caisse'} />
-                        <Column header="Paiements (net)" body={paymentsBody} />
+                        <Column header="Paiements (payé · frais · net)" body={paymentsBody} />
                         <Column header="Statut" body={statusBody} />
                     </DataTable>
                 </div>
