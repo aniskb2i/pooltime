@@ -10,6 +10,44 @@ supprimer tant que la vérification n'a pas été faite.
 
 ---
 
+## 2026-12-08
+
+### Backend et Web — conformité caisse (phase 0) : les rapports donnent le montant payé par les clients
+
+**Corrigé** — les totaux additionnaient le net de commission Stripe (`backend/src/report/report.service.ts`)
+
+- Le « montant total » du rapport du jour, le « total de la période », le « total annuel », le détail par
+  moyen de paiement et le compteur « Revenues du jour » du tableau de bord additionnaient `amount_net`,
+  c'est-à-dire le montant payé moins la commission Stripe. Le chiffre d'affaires affiché était donc
+  inférieur à ce que les clients avaient payé.
+- Chaque rapport renvoie désormais trois montants, toujours ensemble : `totalBrut` (payé par les clients,
+  TTC), `stripeFees` (commission), `totalNet` (après commission). Les frais sont calculés comme
+  `payé − net` : l'égalité brut − frais = net tient ligne par ligne, paiements en caisse compris.
+- Champs ajoutés : `totalDayGross`, `totalDayFees`, `totalDayNet` (rapport du jour) ; `periodGross`,
+  `periodFees`, `periodNet` (par jour) ; `yearGross`, `yearFees`, `yearNet` (par mois).
+- Champs existants **dont la valeur change** : `totalDayIncome`, `periodIncome`, `yearTotal` et
+  `total_amount` valent maintenant le montant payé. Un ancien écran les affiche donc en brut.
+- Tableau de bord : « Revenues du jour » devient « Chiffre d'affaires du jour » (montant payé).
+
+**Modifié** — Web : récapitulatifs et détails (`web/src/components/ReportAmounts.tsx`, nouveau)
+
+- Rapport du jour (`reports/zcaisse`, `reports/sales/day`) : la ligne « Montant Total » est remplacée par
+  trois lignes — chiffre d'affaires TTC (payé par les clients), frais Stripe, revenu net de frais — suivies
+  d'une phrase d'explication, imprimée avec le rapport.
+- Détail par moyen de paiement : trois colonnes au lieu d'un « Total ».
+- Rapports par jour et par mois : pied de tableau à trois totaux ; les colonnes « Total brut » et « Total
+  net » sont renommées comme le récapitulatif.
+- Historique : la colonne « Paiements (net) » affiche d'abord le montant payé, puis les frais et le net
+  quand il y a des frais.
+
+**Non vérifié**
+
+- Rien n'a été vu à l'écran : serveur et console non démarrés. Vérifié par compilation (`tsc`) des deux
+  projets et par un test des totaux (`report-totals.spec.ts`).
+- Aucune TVA n'est affichée : Pooltime n'enregistre aucun taux. À décider avec l'exploitant.
+- Les rapports par jour et par mois ne filtrent pas les paiements « non encaissables » (tickets
+  prépayés), contrairement au rapport du jour : comportement antérieur, non modifié.
+
 ## 2026-12-06
 
 ### Backend — conformité caisse (phase 0) : rôles manquants et injection SQL des rapports
